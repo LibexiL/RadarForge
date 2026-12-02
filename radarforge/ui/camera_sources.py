@@ -17,7 +17,7 @@ class CameraSourcesDialog(QDialog):
         self.resize(620, 620)
         lay = QVBoxLayout(self)
         intro = QLabel("Cameras show when you zoom in to about 250 miles across or less; click one to see its "
-                       "picture. California's cameras need nothing. Other states' 511 systems and Windy (webcams "
+                       "picture, or its live video where it has one (a red dot on the icon). California's cameras need nothing. Other states' 511 systems and Windy (webcams "
                        "everywhere, including many traffic cameras) give a free key when you sign up as a "
                        "developer – paste it here. Keys stay on this computer.")
         intro.setWordWrap(True)

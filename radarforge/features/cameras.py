@@ -9,6 +9,9 @@ Sources:
 Cameras are drawn only when zoomed in, one small icon per patch of screen, so they don't bury the radar.
 Where a camera says which way it looks (Caltrans and 511 give a direction or "Looking North"-style view names;
 Windy titles sometimes end "› South"), a small view cone shows it - dashed for Windy, where it is a guess.
+
+Live video: Caltrans (streamingVideoURL) and many 511 systems (a view's VideoUrl) publish HLS streams, which the
+camera window plays; Windy says when a webcam has a live stream and gives a link to its player.
 """
 from __future__ import annotations
 
@@ -58,6 +61,16 @@ class Camera:
     expires: float = 0.0                         # image URLs stop working after this (Windy), 0 = never
     facing: list = field(default_factory=list)   # per view: (degrees from north, "look" | "road") or None
     guess: bool = False                          # facing worked out from a title rather than given
+    videos: list = field(default_factory=list)   # per view: live video (HLS) url or ""
+    live_page: str = ""                          # a web page with a live stream (Windy's player), if any
+
+    def video(self, view: int = 0) -> str:
+        """The live video stream for a view ('' when it has none)."""
+        return self.videos[view] if 0 <= view < len(self.videos) and self.videos[view] else ""
+
+    @property
+    def has_video(self) -> bool:
+        return any(self.videos) or bool(self.live_page)
 
     def headings(self) -> list:
         """The different directions this camera's views look (degrees), at most four."""
@@ -148,6 +161,12 @@ def compass_word(deg: float) -> str:
     return names[int(((deg % 360) + 11.25) // 22.5) % 16]
 
 
+def _stream(v) -> str:
+    """A usable stream address: an http(s) url, not 'Not Reported' / null."""
+    v = str(v or "").strip()
+    return v if v.lower().startswith(("http://", "https://")) else ""
+
+
 def _f(v):
     try:
         f = float(v)
@@ -165,7 +184,8 @@ def parse_caltrans(js: dict, district: int) -> list:
         lat, lon = _f(loc.get("latitude")), _f(loc.get("longitude"))
         if lat is None or lon is None or str(c.get("inService", "true")).lower() != "true":
             continue
-        static = ((c.get("imageData") or {}).get("static") or {})
+        imd = c.get("imageData") or {}
+        static = imd.get("static") or {}
         url = static.get("currentImageURL")
         if not url:
             continue
@@ -177,7 +197,8 @@ def parse_caltrans(js: dict, district: int) -> list:
             if d is not None:
                 facing = (d, "road")
         out.append(Camera(f"ca{district}-{c.get('index', len(out))}", f"{route} – {name}" if route else name,
-                          lat, lon, "Caltrans", [("Camera", url)], facing=[facing]))
+                          lat, lon, "Caltrans", [("Camera", url)], facing=[facing],
+                          videos=[_stream(imd.get("streamingVideoURL"))]))
     return out
 
 
@@ -194,18 +215,19 @@ def parse_ibi(js, state: str) -> list:
         if cam_dir is None:
             d = _dir_degrees(str(rec.get("Direction") or "").strip())
             cam_dir = (d, "road") if d is not None else None
-        views, facing = [], []
+        views, facing, videos = [], [], []
         for v in rec.get("Views") or []:
             if v.get("Url") and str(v.get("Status", "Enabled")).lower() != "disabled":
                 label = v.get("Description") or f"View {len(views) + 1}"
                 views.append((label, v["Url"]))
                 facing.append(heading_from_text(label) or cam_dir)
+                videos.append(_stream(v.get("VideoUrl")))
         if not views:
             continue
         road = rec.get("Roadway")
         out.append(Camera(f"{state}-{rec.get('Id', len(out))}", f"{road} – {name}" if road and road not in name
                           else name, lat, lon, f"511 {IBI_STATES.get(state, (state,))[0]}", views,
-                          page=f"https://{host}/map" if host else "", facing=facing))
+                          page=f"https://{host}/map" if host else "", facing=facing, videos=videos))
     return out
 
 
@@ -222,9 +244,12 @@ def parse_windy(js: dict, fetched_at: float) -> list:
             continue
         wid = w.get("webcamId") or w.get("id")
         title = w.get("title") or "Webcam"
+        live = (w.get("player") or {}).get("live")
+        if isinstance(live, dict):
+            live = (live.get("embed") or live.get("link")) if live.get("available") else ""
         out.append(Camera(f"windy-{wid}", title, lat, lon, "Windy Webcams", [("Webcam", url)],
                           page=f"https://www.windy.com/webcams/{wid}", expires=fetched_at + 9 * 60,
-                          facing=[heading_from_text(title)], guess=True))
+                          facing=[heading_from_text(title)], guess=True, live_page=_stream(live)))
     return out
 
 
@@ -324,7 +349,7 @@ class CamerasOverlay(BackgroundLayer):
         for offset in (0, 50, 100, 150):
             r = requests.get("https://api.windy.com/webcams/api/v3/webcams",
                              params={"nearby": f"{lat:.3f},{lon:.3f},250", "limit": 50, "offset": offset,
-                                     "include": "location,images"},
+                                     "include": "location,images,player"},
                              headers={**UA, "x-windy-api-key": key}, timeout=30)
             if r.status_code in (401, 403):
                 raise RuntimeError("Windy refused the API key – check it in Camera sources")
@@ -343,7 +368,7 @@ class CamerasOverlay(BackgroundLayer):
             return cam
         key = (self.keys().get("windy") or "").strip()
         wid = cam.id.split("-", 1)[1]
-        r = requests.get(f"https://api.windy.com/webcams/api/v3/webcams/{wid}", params={"include": "location,images"},
+        r = requests.get(f"https://api.windy.com/webcams/api/v3/webcams/{wid}", params={"include": "location,images,player"},
                          headers={**UA, "x-windy-api-key": key}, timeout=20)
         r.raise_for_status()
         js = r.json()
@@ -376,7 +401,7 @@ class CamerasOverlay(BackgroundLayer):
             return
         sx, sy = vt.to_screen(x[sel], y[sel])
         idx, counts = declutter(sx - vt.rect.left(), sy - vt.rect.top())
-        one, many = self._sprites(view)
+        one, many, live = self._sprites(view)
         w, h = one.width() / one.devicePixelRatio(), one.height() / one.devicePixelRatio()
         cones = bool(self.settings["camera_facing"])
         for i, n in zip(idx, counts):
@@ -386,6 +411,8 @@ class CamerasOverlay(BackgroundLayer):
             if cones and n == 1:
                 self._draw_cones(painter, cx, cy, cam)
             painter.drawImage(QPointF(cx - w / 2, cy - h / 2), many if n > 1 else one)
+            if cam.has_video:
+                painter.drawImage(QPointF(cx - w / 2, cy - h / 2), live)
 
     @staticmethod
     def _draw_cones(painter, cx, cy, cam):
@@ -442,6 +469,17 @@ class CamerasOverlay(BackgroundLayer):
                     p.drawEllipse(QPointF(cx + 6, cy - 5), 2.2, 2.2)
                 p.end()
                 out.append(img)
+            # a red "live" dot, stamped on top of cameras with live video
+            img = QImage(int(18 * dpr), int(16 * dpr), QImage.Format_ARGB32_Premultiplied)
+            img.setDevicePixelRatio(dpr)
+            img.fill(0)
+            p = QPainter(img)
+            p.setRenderHint(QPainter.Antialiasing, True)
+            p.setPen(QPen(QColor(0, 0, 0, 200), 1.0))
+            p.setBrush(QColor(235, 60, 60))
+            p.drawEllipse(QPointF(3.2, 13.0), 2.6, 2.6)
+            p.end()
+            out.append(img)
             self._sprite_imgs, self._sprite_dpr = tuple(out), dpr
         return self._sprite_imgs
 
@@ -482,6 +520,8 @@ class CamerasOverlay(BackgroundLayer):
         ft = group[0].facing_text()
         if ft:
             txt += f" · {ft}"
+        if group[0].has_video:
+            txt += " · 🔴 live video"
         if len(group) > 1:
             txt += f"\n+{len(group) - 1} more camera{'s' if len(group) > 2 else ''} here"
         return txt + "\nClick to view"

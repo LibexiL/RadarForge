@@ -22,7 +22,7 @@ binaries = []
 hidden = (collect_submodules("radarforge") + collect_submodules("OpenGL.platform") +
           collect_submodules("OpenGL.arrays") + collect_submodules("metpy.io") +
           ["OpenGL.GL", "OpenGL.GL.shaders", "PIL.GifImagePlugin", "imageio.plugins.ffmpeg",
-           "imageio.plugins.pillow", "scipy.ndimage", "skimage.measure", "h5py", "PySide6.QtMultimedia"])
+           "imageio.plugins.pillow", "scipy.ndimage", "skimage.measure", "h5py", "PySide6.QtMultimedia", "PySide6.QtMultimediaWidgets"])
 
 a = Analysis(
     [os.path.join(SPECPATH, "radarforge_launcher.py")],

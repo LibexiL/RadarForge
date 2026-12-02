@@ -347,6 +347,37 @@ def test_camera_parsers_and_declutter():
     assert w[0].headings() == []
 
 
+def test_camera_live_video():
+    from radarforge.features import cameras as cam
+    ct = {"data": [{"cctv": {"index": "1", "inService": "true",
+                             "location": {"latitude": "34.1", "longitude": "-118.2", "locationName": "I-5 at Main"},
+                             "imageData": {"static": {"currentImageURL": "https://x/a.jpg"},
+                                           "streamingVideoURL": "https://wzmedia.dot.ca.gov/D7/x.stream/playlist.m3u8"}}},
+                   {"cctv": {"index": "2", "inService": "true",
+                             "location": {"latitude": "34.2", "longitude": "-118.3", "locationName": "No video"},
+                             "imageData": {"static": {"currentImageURL": "https://x/b.jpg"},
+                                           "streamingVideoURL": "Not Reported"}}}]}
+    a, b = cam.parse_caltrans(ct, 7)
+    assert a.video(0).endswith("playlist.m3u8") and a.has_video
+    assert b.video(0) == "" and not b.has_video
+    ibi = [{"Id": 5, "Latitude": 33.7, "Longitude": -84.4, "Location": "I-75 at 10th St",
+            "Views": [{"Url": "https://511ga.org/map/Cctv/5", "Status": "Enabled", "Description": "North",
+                       "VideoUrl": "https://vss1live.dot.ga.gov/lo/atl-cam-005.stream/playlist.m3u8"},
+                      {"Url": "https://511ga.org/map/Cctv/6", "Status": "Enabled", "Description": "South",
+                       "VideoUrl": None}]}]
+    c = cam.parse_ibi(ibi, "GA")[0]
+    assert c.video(0).startswith("https://vss1live") and c.video(1) == "" and c.video(7) == ""
+    w = cam.parse_windy({"webcams": [
+        {"webcamId": 9, "title": "Harbour", "status": "active", "location": {"latitude": 1, "longitude": 2},
+         "images": {"current": {"preview": "https://p/9.jpg"}},
+         "player": {"live": {"available": True, "embed": "https://webcams.windy.com/webcams/public/embed/player/9/live"}}},
+        {"webcamId": 10, "title": "Hill", "status": "active", "location": {"latitude": 1, "longitude": 2},
+         "images": {"current": {"preview": "https://p/10.jpg"}},
+         "player": {"live": {"available": False, "embed": "https://x/10/live"}}}]}, 0.0)
+    assert w[0].live_page.endswith("/live") and w[0].has_video and w[0].video(0) == ""
+    assert w[1].live_page == "" and not w[1].has_video
+
+
 def test_camera_facing():
     from radarforge.features import cameras as cam
     h = cam.heading_from_text

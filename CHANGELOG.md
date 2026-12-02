@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.29.0 – 2026-12-01
+
+**Live video in the camera window.**
+
+- Cameras that stream live video now play it right in the camera window: California (Caltrans) cameras with a
+  stream, and 511 cameras whose state publishes video (Georgia, Wisconsin, Louisiana and others). A **Picture**
+  button switches to the latest still, and **Live video** switches back; the choice holds while the app runs.
+- Cameras with live video have a small red dot on their map icon, and their hover box says "live video".
+- Windy webcams with a live stream get a **Watch live on Windy** button, which opens Windy's live player in your
+  browser (Windy only offers it as a web page).
+- If a stream won't play, the window falls back to the picture and gives the stream's link, so you can try it in
+  another player.
+- Fixed a test that failed in the first hour or so after midnight UTC.
+
 ## 1.28.4 – 2026-11-25
 
 **Precipitation type shows snow where it's snowing.**

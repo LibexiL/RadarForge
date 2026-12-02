@@ -223,7 +223,9 @@ def test_latest_level2_lists_only_the_last_stretch(monkeypatch):
     aws.forget_listings()
     got = aws.latest_level2("KTLX", 3)
     assert [f.key for f in got] == keys[-3:]
-    assert asked and asked[0] is not None and asked[0].startswith(keys[-1][:16])     # only after a recent time
+    # only after a recent time (in yesterday's folder just after midnight UTC)
+    days = {f"{t:%Y/%m/%d}/KTLX/" for t in (now, now - timedelta(minutes=(3 + 4) * 12))}
+    assert asked and asked[0] is not None and asked[0][:16] in days
     n = len(asked)
     assert [f.key for f in aws.latest_level2("KTLX", 2)] == keys[-2:] and len(asked) == n   # shared (memo)
     aws.forget_listings()
