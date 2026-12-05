@@ -21,6 +21,9 @@ class StormToolsMixin:
             self._status_msg("Cross-section: drag a line across a storm (A → B)")
         elif tool == "box3d":
             self._status_msg("3-D: drag a box around the storm you want to render (Esc to cancel)")
+        elif tool == "pen":
+            self._status_msg("Pen: drag to draw on the map (the arrow beside the button: colour, width, clear; "
+                             "Ctrl+Z undoes; middle-drag pans). Drawings stay until you clear them")
         elif tool == "track":
             self._status_msg("Storm track: click a storm, then drag the yellow end of its cone to where it's going "
                              "(right-click for options, Esc twice to clear)")

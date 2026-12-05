@@ -72,6 +72,11 @@ class DataLayersMixin:
                                      self.tropical, self.warnings, self.my_location, self.obs, self.lightning, self.spc,
                                      self.freezing, self.snowfall, self.mrms, self.ltg_density]
         self.view.mapClicked.connect(self._map_clicked)
+        # the pen's drawings, colour and width, kept between sessions
+        self.view.pen_strokes = [st for st in (self.settings["pen_strokes"] or []) if isinstance(st, dict) and st.get("p")]
+        self.view.pen_color = self.settings["pen_color"]
+        self.view.pen_width = float(self.settings["pen_width"])
+        self.view.penChanged.connect(self._pen_changed)
         self.view.clickable_fn = self._clickable_at
         self._cam_timer = QTimer(self)
         self._cam_timer.setSingleShot(True)

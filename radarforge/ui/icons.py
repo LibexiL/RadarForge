@@ -183,6 +183,21 @@ def _track(p, col, pen):
         p.drawLine(QPointF(x - 2.2, y - 2.2), QPointF(x + 2.2, y + 2.2))
 
 
+def _pen(p, col, pen):
+    # a pen nib, writing a squiggle
+    p.save()
+    p.translate(14, 10)
+    p.rotate(45)
+    p.drawRoundedRect(QRectF(-2.6, -9, 5.2, 13), 1.2, 1.2)
+    p.drawPolyline(QPolygonF([QPointF(-2.6, 4), QPointF(0, 8.5), QPointF(2.6, 4)]))
+    p.restore()
+    path = QPainterPath()
+    path.moveTo(3, 20)
+    path.cubicTo(5.5, 16.5, 7.5, 22.5, 10.5, 19)
+    p.setPen(QPen(col, 1.4))
+    p.drawPath(path)
+
+
 def _cube(p, col, pen):
     top = QPolygonF([QPointF(12, 3.5), QPointF(20, 7.5), QPointF(12, 11.5), QPointF(4, 7.5)])
     p.drawPolygon(top)
@@ -533,7 +548,7 @@ _DRAW = {
     "snow": _snow, "hurricane": _hurricane, "models": _models,
     "up": _tri("up"), "down": _tri("down"), "play": _play, "pause": _pause,
     "first": _step(False, True), "prev": _step(False, False), "next": _step(True, False), "last": _step(True, True),
-    "pan": _pan, "xsection": _xsection, "measure": _measure, "track": _track, "box3d": _cube, "motion": _motion,
+    "pan": _pan, "xsection": _xsection, "measure": _measure, "track": _track, "pen": _pen, "box3d": _cube, "motion": _motion,
     "side": _side, "settings": _gear, "radar": _radar, "save": _save, "theme": _theme, "layers": _layers,
     "lock": _lock, "palette": _palette, "warning": _warning,
     "smooth": _smooth, "dealias": _dealias, "trail": _sigma,

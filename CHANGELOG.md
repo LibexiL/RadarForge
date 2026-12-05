@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.31.0 – 2026-12-05
+
+**A pen, and a tidier Alerts panel.**
+
+- **Pen** in the tool rail on the left (or press N): drag to draw on the map. The arrow beside the button picks
+  the colour (yellow, red, white, cyan, pink, green) and width (thin, medium, thick), undoes the last drawing
+  (Ctrl+Z) or clears them all. Drawings are pinned to the places you drew them, show in every panel, follow
+  the map as you pan and zoom, and are kept until you clear them – also after closing the app. Middle-drag pans
+  while the pen is on.
+- **Alerts panel docked along the bottom:** the switches (Warnings on the map, Watches, Alert me), "Only in
+  view", the count and Refresh now sit in the tab row beside Warnings / Reports, so the list starts right under
+  the tabs instead of two rows lower. Docked at the side, they sit in two compact rows above the list, and the
+  switches are grouped on the left instead of spread across the width.
+
 ## 1.30.1 – 2026-12-05
 
 - Storm track cones are outlines only (no shading), so the radar underneath shows through.

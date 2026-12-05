@@ -77,6 +77,58 @@ class MenusMixin:
             w.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if text_beside else Qt.ToolButtonIconOnly)
         return w
 
+    # ---------------------------------------------------------------- the pen
+    PEN_COLORS = (("Yellow", "#ffd400"), ("Red", "#ff3b30"), ("White", "#ffffff"), ("Cyan", "#4fd8ff"),
+                  ("Pink", "#ff4fd8"), ("Green", "#4cd964"))
+    PEN_WIDTHS = (("Thin", 2.5), ("Medium", 3.5), ("Thick", 6.0))
+
+    def _pen_menu(self):
+        """The pen's colours, widths, undo and clear (the arrow beside its button)."""
+        from PySide6.QtGui import QColor, QIcon, QPixmap
+        m = QMenu(self)
+        colors = QActionGroup(m)
+        for name, hexc in self.PEN_COLORS:
+            pm = QPixmap(14, 14)
+            pm.fill(QColor(hexc))
+            a = m.addAction(QIcon(pm), name)
+            a.setCheckable(True)
+            a.setChecked(self.settings["pen_color"].lower() == hexc)
+            a.triggered.connect(lambda _=False, c=hexc: self._pen_set(color=c))
+            colors.addAction(a)
+        m.addSeparator()
+        widths = QActionGroup(m)
+        for name, w in self.PEN_WIDTHS:
+            a = m.addAction(name)
+            a.setCheckable(True)
+            a.setChecked(abs(float(self.settings["pen_width"]) - w) < 0.01)
+            a.triggered.connect(lambda _=False, w=w: self._pen_set(width=w))
+            widths.addAction(a)
+        m.addSeparator()
+        self._pen_undo_act = m.addAction("Undo last drawing\tCtrl+Z", self._pen_undo)
+        self._pen_clear_act = m.addAction("Clear all drawings", self.view.pen_clear)
+        m.aboutToShow.connect(self._pen_menu_state)
+        return m
+
+    def _pen_menu_state(self):
+        on = bool(self.view.pen_strokes)
+        self._pen_undo_act.setEnabled(on)
+        self._pen_clear_act.setEnabled(on)
+
+    def _pen_set(self, color=None, width=None):
+        if color is not None:
+            self.settings["pen_color"] = self.view.pen_color = color
+        if width is not None:
+            self.settings["pen_width"] = self.view.pen_width = float(width)
+        self.set_tool("pen")
+
+    def _pen_undo(self):
+        if not self.view.pen_undo():
+            self._status_msg("Nothing to undo")
+
+    def _pen_changed(self):
+        self.settings["pen_strokes"] = list(self.view.pen_strokes)
+        self.settings.save()
+
     def _iconize(self, target, name):
         """Give an action / button a themed icon (re-tinted when the theme changes)."""
         from . import icons
@@ -289,6 +341,8 @@ class MenusMixin:
                                     ("measure", "Measure", "Drag to measure distance / bearing (M)", "measure"),
                                     ("track", "Track", "Storm track: click a storm, then drag the yellow end of its cone to "
                                      "where it's going – shows when it reaches the towns ahead (T)", "track"),
+                                    ("pen", "Pen", "Pen: draw on the map (N) – the arrow beside it picks the colour "
+                                     "and width; Ctrl+Z undoes the last drawing", "pen"),
                                     ("box3d", "3D", "Drag a box around a storm to see it in 3-D (B)", "box3d")):
             act = QAction(text, self, checkable=True)
             act.setToolTip(tip)
@@ -296,8 +350,11 @@ class MenusMixin:
             act.setChecked(tool == "pan")
             act.triggered.connect(lambda _=False, t=tool: self.set_tool(t))
             self.tool_group.addAction(act)
-            self._tb_button(self.rail, act, text_beside=False)
+            btn = self._tb_button(self.rail, act, text_beside=False)
             self._icon_targets.append((act, ic))
+            if tool == "pen" and isinstance(btn, QToolButton):
+                btn.setMenu(self._pen_menu())
+                btn.setPopupMode(QToolButton.MenuButtonPopup)
         self.rail.addSeparator()
         self.sm_act = QAction("", self)
         self.sm_act.triggered.connect(self.edit_storm_motion)
@@ -887,6 +944,8 @@ class MenusMixin:
         sc("M", lambda: self.set_tool("measure"))
         sc("B", lambda: self.set_tool("box3d"))
         sc("T", lambda: self.set_tool("track"))
+        sc("N", lambda: self.set_tool("pen"))
+        sc("Ctrl+Z", self._pen_undo)
         sc(Qt.Key_Escape, self._escape)
         # 1 … 6 panels: the number keys, the number pad, and Alt+number as before
         for n in range(1, 7):
@@ -903,7 +962,7 @@ class MenusMixin:
             ("Frames", [("← / →", "previous / next frame"), ("Space", "play / pause the loop"),
                         ("End", "latest frame")]),
             ("Tilts & layout", [("↑ / ↓", "tilt up / down"), ("1 … 6", "1–6 panels (also on the number pad, or Alt+1 … Alt+6)")]),
-            ("Mouse tools", [("P", "pan / zoom"), ("X", "cross section (drag a line)"), ("M", "measure"),
+            ("Mouse tools", [("P", "pan / zoom"), ("X", "cross section (drag a line)"), ("M", "measure"), ("N", "pen (Ctrl+Z undoes)"),
                              ("T", "storm track (click a storm, drag the arrowhead)"),
                              ("B", "3-D (drag a box around a storm)"), ("Esc", "back to pan; again: clear measure / track"),
                              ("Shift+drag", "quick measure")]),

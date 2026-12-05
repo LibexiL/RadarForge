@@ -165,7 +165,7 @@ class ModelsMixin:
         self._site_btn_act.setVisible(not models_on)
         self._tilt_combo_act.setVisible(not models_on)
         for a in self.tool_group.actions():
-            a.setVisible(not models_on or a.data() in ("pan", "measure"))
+            a.setVisible(not models_on or a.data() in ("pan", "measure", "pen"))
         for a in self._model_tb_actions:
             a.setVisible(models_on)
         self._tidy_separators(tb)
@@ -173,7 +173,7 @@ class ModelsMixin:
         if hasattr(self, "_wbar_act"):
             self._wbar_act.setVisible(not models_on)      # no warnings on the model maps
         if models_on:
-            self.set_tool("pan") if self.view.tool not in ("pan", "measure") else None
+            self.set_tool("pan") if self.view.tool not in ("pan", "measure", "pen") else None
             self._radar_view_state = (self.view.cx, self.view.cy, self.view.scale)
             self.models.active = True
             import threading

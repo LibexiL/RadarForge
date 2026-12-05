@@ -69,6 +69,9 @@ DEFAULTS = {
     "warn_at_location": True,      # pop up a new warning that covers my location (live)
     "notified_warnings": {},       # warning key -> [priority, expiry epoch s] already shown for my location
     "track_minutes": 60,           # storm track tool: minutes the arrow covers
+    "pen_color": "#ffd400",        # the pen: colour and width of new drawings
+    "pen_width": 3.5,
+    "pen_strokes": [],             # drawings on the map: {"c": colour, "w": width, "p": [[lat, lon], ...]}
     "spc_outlook_day": 1,          # SPC convective outlook shown: day 1, 2 or 3
     "spc_outlook_product": "cat",  # cat, tornado, wind, hail (days 1-2) or any (day 3)
     "satellite_channel": "ir",     # ir | vis | wv (GOES via IEM, live)

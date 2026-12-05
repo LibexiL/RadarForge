@@ -13,7 +13,7 @@ OpenGL.ERROR_CHECKING = False      # glGetError after every call is very slow
 OpenGL.ERROR_LOGGING = False
 from OpenGL import GL  # noqa: E402
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFontMetricsF, QImage, QPainter, QPen, QSurfaceFormat,
+from PySide6.QtGui import (QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QSurfaceFormat,
                            QTextDocument)
 from PySide6.QtOpenGL import QOpenGLWindow
 from PySide6.QtWidgets import QWidget
@@ -119,6 +119,7 @@ class RadarView(QOpenGLWindow):
     cursorMoved = Signal(float, float, int)       # world x, y (km), panel index (-1 outside)
     panelMenuRequested = Signal(int, object)      # panel index, global QPoint
     lineDrawn = Signal(str, float, float, float, float)   # tool, x0, y0, x1, y1 (km)
+    penChanged = Signal()                                  # a drawing was added, undone or cleared
     boxDrawn = Signal(float, float, float, float)         # x0, y0, x1, y1 (km)
     siteClicked = Signal(str)
     mapClicked = Signal(float, float)    # a plain left click (no drag) on the map, world km
@@ -172,6 +173,13 @@ class RadarView(QOpenGLWindow):
         # "etas": [(town, minutes, x, y)]}; positions in km
         self.track = None
         self.track_minutes = 60
+        # the pen: drawings pinned to the map ({"c": "#rrggbb", "w": px, "p": [[lat, lon], ...]})
+        self.pen_strokes = []
+        self.pen_color = "#ffd400"
+        self.pen_width = 3.5
+        self._pen_live = None                  # the stroke being drawn: [(x, y) km]
+        self._pen_last = None                  # its last point on screen
+        self._pen_km = {}                      # (id(stroke), lat0, lon0) -> its points in km
         self.track_time_fn = None         # () -> datetime of the frame shown (track times count from it)
         self.track_default_fn = None      # (x, y, minutes) -> (x, y): where the storm motion takes it
         self.track_half_width = 10.0      # km either side of the track for "towns in its path"
@@ -1061,7 +1069,7 @@ class RadarView(QOpenGLWindow):
         self.update()
 
     def _tool_cursor(self):
-        return Qt.CrossCursor if self.tool in ("box3d", "xsection", "measure", "track") else Qt.ArrowCursor
+        return Qt.CrossCursor if self.tool in ("box3d", "xsection", "measure", "track", "pen") else Qt.ArrowCursor
 
     def set_tool(self, tool):
         self.tool = tool
@@ -1203,7 +1211,77 @@ class RadarView(QOpenGLWindow):
         painter.setBrush(yellow)
         painter.drawEllipse(QPointF(bx, by), 5, 5)
 
+    # ---------------------------------------------------------------- the pen
+    def _pen_commit(self):
+        pts, self._pen_live = self._pen_live, None
+        if not pts:
+            return
+        if len(pts) == 1:                                   # a click: a dot
+            pts = pts + [(pts[0][0] + 0.01, pts[0][1])]
+        xs = np.array([p[0] for p in pts])
+        ys = np.array([p[1] for p in pts])
+        lat, lon = aeqd_inverse(xs, ys, self.lat0, self.lon0)
+        self.pen_strokes.append({"c": self.pen_color, "w": float(self.pen_width),
+                                 "p": [[round(float(a), 5), round(float(b), 5)] for a, b in zip(lat, lon)]})
+        self.penChanged.emit()
+        self.update()
+
+    def pen_undo(self) -> bool:
+        if not self.pen_strokes:
+            return False
+        self.pen_strokes.pop()
+        self.penChanged.emit()
+        self.update()
+        return True
+
+    def pen_clear(self):
+        if self.pen_strokes:
+            self.pen_strokes = []
+            self.penChanged.emit()
+            self.update()
+
+    def _pen_points(self, st):
+        key = (id(st), self.lat0, self.lon0)
+        km = self._pen_km.get(key)
+        if km is None:
+            if len(self._pen_km) > 4000:
+                self._pen_km.clear()
+            p = np.asarray(st["p"], np.float64)
+            x, y = aeqd_forward(p[:, 0], p[:, 1], self.lat0, self.lon0)
+            km = self._pen_km[key] = list(zip(x.tolist(), y.tolist()))
+        return km
+
+    def _pen_path(self, vt, pts):
+        path = QPainterPath()
+        sp = [vt.to_screen(x, y) for x, y in pts]
+        path.moveTo(*sp[0])
+        for k in range(1, len(sp)):
+            x, y = sp[k]
+            if k + 1 < len(sp):                          # smoothed through the midpoints
+                nx, ny = sp[k + 1]
+                path.quadTo(QPointF(x, y), QPointF((x + nx) / 2, (y + ny) / 2))
+            else:
+                path.lineTo(x, y)
+        return path
+
+    def _paint_pen(self, painter, vt):
+        if not self.pen_strokes and not self._pen_live:
+            return
+        painter.setBrush(Qt.NoBrush)
+        items = [(self._pen_points(st), QColor(st.get("c", "#ffd400")), float(st.get("w", 3.5)))
+                 for st in self.pen_strokes if len(st.get("p") or ()) >= 2]
+        if self._pen_live:
+            live = self._pen_live if len(self._pen_live) > 1 else self._pen_live * 2
+            items.append((live, QColor(self.pen_color), float(self.pen_width)))
+        for pts, col, w in items:
+            path = self._pen_path(vt, pts)
+            painter.setPen(QPen(QColor(0, 0, 0, 150), w + 2.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.drawPath(path)
+            painter.setPen(QPen(col, w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.drawPath(path)
+
     def _paint_live_tools(self, painter, vt):
+        self._paint_pen(painter, vt)
         self._paint_track(painter, vt)
         if self._line is not None:
             tool, x0, y0, x1, y1 = self._line
@@ -1370,6 +1448,11 @@ class RadarView(QOpenGLWindow):
             x, y, _ = self.world_at(pos)
             if x is None:
                 return
+            if self.tool == "pen":
+                self._pen_live = [(x, y)]
+                self._pen_last = (pos.x(), pos.y())
+                self._pen_panel = self.panel_at(pos)      # the stroke stays in this panel's frame
+                return
             if self.tool == "track":
                 h = self._track_handle(pos)
                 if h is not None:
@@ -1406,6 +1489,15 @@ class RadarView(QOpenGLWindow):
             self.update()
             return
         x, y, i = self.world_at(pos)
+        if self._pen_live is not None:
+            lx, ly = self._pen_last
+            pi = getattr(self, "_pen_panel", -1)
+            if math.hypot(pos.x() - lx, pos.y() - ly) >= 2.5 and 0 <= pi < len(self.panels):
+                px, py = self.transform(self.panels[pi]).to_world(pos.x(), pos.y())
+                self._pen_live.append((px, py))
+                self._pen_last = (pos.x(), pos.y())
+                self.update()
+            return
         if self._track_drag is not None and x is not None and self.track is not None:
             t = self.track
             if self._track_drag == "b":
@@ -1548,6 +1640,9 @@ class RadarView(QOpenGLWindow):
         painter.drawImage(QPointF(round(x), round(y)), img)
 
     def mouseReleaseEvent(self, ev):
+        if self._pen_live is not None:
+            self._pen_commit()
+            return
         if self._track_drag is not None:
             self._track_drag = None
             return

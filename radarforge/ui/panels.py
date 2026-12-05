@@ -283,9 +283,15 @@ class WarningsPanel(QWidget):
         self._filter_box = QWidget(w)
         self._filter_box.setLayout(frow)
         self._filter_box.hide()
-        # the master switches: warnings / watches on the map, and the pop-up for my location
-        sw = QHBoxLayout()
-        sw.setSpacing(M.GAP)
+        # the master switches: warnings / watches on the map, and the pop-up for my location; then "only in view",
+        # the count and Refresh. Docked wide (along the bottom) they sit in the tab row beside Warnings / Reports;
+        # narrow (at the side) in two rows above the list.
+        self._wl = wl
+        self.bar = QWidget()
+        self._bar_grid = QGridLayout(self.bar)
+        self._bar_grid.setContentsMargins(0, 0, 0, 0)
+        self._bar_grid.setHorizontalSpacing(M.GAP)
+        self._bar_grid.setVerticalSpacing(M.ROW)
         self.master = []
         for key, label, tip in (("warnings", "Warnings on the map", "NWS warnings on the map (rest the mouse on one "
                                                                    "for a summary, click it for the full text)"),
@@ -295,29 +301,25 @@ class WarningsPanel(QWidget):
             if act is None:
                 continue
             b = _chip(label, tip)
+            b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
             b.setChecked(act.isChecked())
             b.toggled.connect(lambda on, a=act: a.setChecked(on) if a.isChecked() != on else None)
             act.toggled.connect(lambda on, b=b: b.setChecked(on) if b.isChecked() != on else None)
-            sw.addWidget(b)
             self.master.append(b)
-        wl.addLayout(sw)
-        row2 = QHBoxLayout()
         self.in_view = QCheckBox("Only in view")
         self.in_view.setChecked(bool(main.settings["warnings_in_view"]))
         self.in_view.setToolTip("Only list warnings that overlap the area you're looking at")
         self.in_view.toggled.connect(self.refresh)
         self.in_view.toggled.connect(lambda on: (main.settings.__setitem__("warnings_in_view", on),
                                                  main.settings.save()))
-        row2.addWidget(self.in_view)
-        row2.addStretch(1)
         self.count = QLabel()
-        row2.addWidget(self.count)
         ref = QToolButton()
         ref.setText("Refresh")
         ref.setToolTip("Download warnings now")
         ref.clicked.connect(lambda: main.warnings.refresh(force=True))
-        row2.addWidget(ref)
-        wl.addLayout(row2)
+        self._ref = ref
+        self._wide = None
+        self.tabs.currentChanged.connect(lambda _i: self._arrange(self._wide, force=True))
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Warning", "Office", "Left", "Details"])
         self.tree.setRootIsDecorated(False)
@@ -440,6 +442,55 @@ class WarningsPanel(QWidget):
             cb.blockSignals(False)
         self.refresh()
 
+    WIDE = 900          # px: from this width the switches go up into the tab row
+
+    def _arrange(self, wide, force=False):
+        """Place the switches for the panel's shape: in the tab row when wide, two rows above the list when not."""
+        if wide is None or (wide == self._wide and not force):
+            return
+        changed = wide != self._wide
+        self._wide = wide
+        g = self._bar_grid
+        if changed:
+            while g.count():
+                g.takeAt(0)
+            items = self.master + [self.in_view]
+            if wide:
+                for k, wdg in enumerate(items):
+                    g.addWidget(wdg, 0, k)
+                g.setColumnMinimumWidth(len(items), 18)
+                g.addWidget(self.count, 0, len(items) + 1)
+                g.addWidget(self._ref, 0, len(items) + 2)
+                g.setColumnStretch(len(items), 0)
+            else:
+                for k, wdg in enumerate(self.master):
+                    g.addWidget(wdg, 0, k)
+                g.setColumnStretch(len(self.master), 1)
+                g.addWidget(self.in_view, 1, 0, 1, max(1, len(self.master) - 1))
+                row2 = QHBoxLayout()
+                row2.addStretch(1)
+                row2.addWidget(self.count)
+                row2.addWidget(self._ref)
+                holder = QWidget()
+                holder.setLayout(row2)
+                row2.setContentsMargins(0, 0, 0, 0)
+                g.addWidget(holder, 1, max(1, len(self.master) - 1), 1, 2)
+            if wide:
+                self._wl.removeWidget(self.bar)
+                self.tabs.setCornerWidget(self.bar, Qt.TopRightCorner)
+                self._wl.setContentsMargins(M.PAD, 4, M.PAD, M.PAD)
+            else:
+                if self.tabs.cornerWidget(Qt.TopRightCorner) is self.bar:
+                    self.tabs.setCornerWidget(None, Qt.TopRightCorner)
+                self._wl.insertWidget(0, self.bar)
+                self._wl.setContentsMargins(M.PAD, 10, M.PAD, M.PAD)
+        # in the tab row the switches belong to the Warnings tab only
+        self.bar.setVisible(not wide or self.tabs.currentIndex() == 0)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._arrange(self.width() >= self.WIDE)
+
     def refresh(self):
         if not self.isVisible():
             return
@@ -560,6 +611,7 @@ class WarningsPanel(QWidget):
 
     def showEvent(self, ev):
         super().showEvent(ev)
+        self._arrange(self.width() >= self.WIDE)
         self.refresh()
 
 
