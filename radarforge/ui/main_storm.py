@@ -22,7 +22,7 @@ class StormToolsMixin:
         elif tool == "box3d":
             self._status_msg("3-D: drag a box around the storm you want to render (Esc to cancel)")
         elif tool == "track":
-            self._status_msg("Storm track: click a storm, then drag the yellow arrowhead to where it's going "
+            self._status_msg("Storm track: click a storm, then drag the yellow end of its cone to where it's going "
                              "(right-click for options, Esc twice to clear)")
 
     def _escape(self):

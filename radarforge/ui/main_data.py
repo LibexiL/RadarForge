@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 import threading
 
+import numpy as np
+
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup
 
@@ -25,6 +27,7 @@ LIVE_ONLY = ("satellite", "surface_obs", "chasers", "spc_outlook", "spc_mcd")
 class _DataRelay(QObject):
     flags = Signal(object)        # (generation, flags)
     follow = Signal(object)       # (generation, frame time, x, y | None)
+    strengths = Signal(object)    # (key, {storm id: dBZ})
 
 
 class DataLayersMixin:
@@ -51,6 +54,11 @@ class DataLayersMixin:
         self._data_relay = _DataRelay()
         self._data_relay.flags.connect(self._flags_ready)
         self._data_relay.follow.connect(self._follow_ready)
+        self._data_relay.strengths.connect(self._strengths_ready)
+        self._strengths, self._strengths_busy = {}, set()
+        self.l3ov.strength_fn = self._storm_strengths
+        self.l3ov.label_fn = feeds.local_hm
+        self.l3ov.units = self.settings["distance_units"]
         self._flags_gen = 0
         self._follow = None                    # {"x", "y", "t", "dx", "dy"} km, km/min
         self._follow_gen = 0
@@ -391,8 +399,60 @@ class DataLayersMixin:
         self.view.set_view(x, y, self.view.scale)
 
     # ---------------------------------------------------------------- cameras
+    # ---------------------------------------------------------------- storm tracks (NST)
+    def _storm_strengths(self, frame, prod):
+        """{storm id: strongest reflectivity within 4 km (dBZ)} for the NST cells of a frame, worked out once in
+        the background (None meanwhile). Without Level II to look at, {"*": …}: every moving cell gets a cone."""
+        if frame is None:
+            return None
+        if not frame.has_level2():
+            return {"*": 99.0}
+        key = (frame.uid, frame.l2_rev, prod.uid)
+        got = self._strengths.get(key)
+        if got is not None or key in self._strengths_busy:
+            return got
+        self._strengths_busy.add(key)
+        engine, relay = self.engine, self._data_relay
+
+        def work():
+            out = {}
+            try:
+                ref = engine.image(frame, "REF", 0)
+                if ref is not None:
+                    for g in prod.graphics:
+                        if g["kind"] == "storm" and g.get("id"):
+                            vals, _gx, _gy = st.window(ref, g["x"], g["y"], 4.0)
+                            vals = vals[np.isfinite(vals)] if len(vals) else vals
+                            out[g["id"]] = float(vals.max()) if len(vals) else 0.0
+            except Exception:
+                out = {"*": 99.0}
+            relay.strengths.emit((key, out))
+        threading.Thread(target=work, name="storm-strength", daemon=True).start()
+        return None
+
+    def _strengths_ready(self, res):
+        key, out = res
+        self._strengths_busy.discard(key)
+        self._strengths[key] = out
+        while len(self._strengths) > 64:
+            self._strengths.pop(next(iter(self._strengths)))
+        self.view.update()
+
+    def _storm_clicked(self, x, y) -> bool:
+        stc = self.l3ov.storm_at(self.view, x, y, 8.0 / self.view.scale)
+        if stc is None:
+            return False
+        from PySide6.QtGui import QCursor
+        card = self.l3ov.storm_card(self.view, stc)
+        card["live"] = bool(getattr(self.current_frame(), "live", False))
+        card["units"] = self.settings["distance_units"]
+        self.show_info([dict(kind="storm", obj=card)], QCursor.pos())
+        return True
+
     def _map_clicked(self, x, y):
         if self.view.tool != "pan" or getattr(self, "view_mode", "radar") == "models":
+            return
+        if self._storm_clicked(x, y):
             return
         st = self.tropical.storm_at(x, y, 8.0 / self.view.scale)
         if st is not None:
@@ -460,6 +520,8 @@ class DataLayersMixin:
         if getattr(self, "view_mode", "radar") == "models":
             return False
         if self.tropical.storm_at(x, y, tol) is not None:
+            return True
+        if self.l3ov.storm_at(self.view, x, y, tol) is not None:
             return True
         edge_tol = tol * 1.5
         return bool(self.warnings.report_at(x, y, tol) is not None or

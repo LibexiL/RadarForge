@@ -13,13 +13,13 @@ OpenGL.ERROR_CHECKING = False      # glGetError after every call is very slow
 OpenGL.ERROR_LOGGING = False
 from OpenGL import GL  # noqa: E402
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFontMetricsF, QImage, QPainter, QPen, QPolygonF, QSurfaceFormat,
+from PySide6.QtGui import (QColor, QFontMetricsF, QImage, QPainter, QPen, QSurfaceFormat,
                            QTextDocument)
 from PySide6.QtOpenGL import QOpenGLWindow
 from PySide6.QtWidgets import QWidget
 
 from ..data.sites import all_sites
-from ..features import feeds
+from ..features import feeds, stormcone
 from ..products.geometry import aeqd_forward, aeqd_inverse, az_range, ground_range
 from . import shaders
 from .maps import DRAW_ORDER, LAYER_STYLE, MapData
@@ -1112,9 +1112,9 @@ class RadarView(QOpenGLWindow):
         t = self.track
         if t is not None:
             maps = self.maps
-            t["etas"] = feeds.track_etas(t["a"], t["b"], self.track_minutes, getattr(maps, "city_xy", None),
-                                         getattr(maps, "city_pop", None), getattr(maps, "city_name", None),
-                                         self.track_half_width)
+            cone = self._track_cone()
+            t["etas"] = cone.towns(getattr(maps, "city_xy", None), getattr(maps, "city_pop", None),
+                                   getattr(maps, "city_name", None), min_pop=2000) if cone is not None else []
         self.trackChanged.emit()
         self.update_cursor()
 
@@ -1163,6 +1163,20 @@ class RadarView(QOpenGLWindow):
                 return name
         return None
 
+    def _track_cone(self):
+        """The hand-placed track as a cone (from the storm at A, moving to B in track_minutes)."""
+        t = self.track
+        if t is None or self.track_minutes <= 0:
+            return None
+        ax, ay = t["a"]
+        u = (t["b"][0] - ax) / self.track_minutes
+        v = (t["b"][1] - ay) / self.track_minutes
+        if math.hypot(u, v) < 1e-4:
+            return None
+        step = feeds.tick_minutes(self.track_minutes)
+        mk = list(range(step, self.track_minutes, step)) + [self.track_minutes]
+        return stormcone.Cone(ax, ay, u, v, self.track_minutes, mk)
+
     def _paint_track(self, painter, vt):
         t = self.track
         if t is None:
@@ -1172,6 +1186,10 @@ class RadarView(QOpenGLWindow):
         bx, by = vt.to_screen(*t["b"])
         start = t["start"]
         font = self.font_label
+        cone = self._track_cone()
+        if cone is not None:
+            stormcone.paint(painter, vt.to_screen, cone, start, feeds.local_hm, self._halo_text, font,
+                            edge=yellow, fill=QColor(255, 210, 60, 40))
         for name, mins, x, y in t["etas"]:
             sx, sy = vt.to_screen(x, y)
             painter.setPen(QPen(yellow, 1.8))
@@ -1179,39 +1197,11 @@ class RadarView(QOpenGLWindow):
             painter.drawEllipse(QPointF(sx, sy), 5.5, 5.5)
             self._halo_text(painter, sx - 14, sy + 17, feeds.local_hm(start + timedelta(minutes=mins)).split(" ")[0],
                             yellow, font)
-
-        def seg(x0, y0, x1, y1, w):
-            painter.setPen(QPen(QColor(0, 0, 0, 220), w + 2.5, Qt.SolidLine, Qt.RoundCap))
-            painter.drawLine(QPointF(x0, y0), QPointF(x1, y1))
-            painter.setPen(QPen(yellow, w, Qt.SolidLine, Qt.RoundCap))
-            painter.drawLine(QPointF(x0, y0), QPointF(x1, y1))
-        seg(ax, ay, bx, by, 2.6)
-        dx, dy = bx - ax, by - ay
-        ln = math.hypot(dx, dy)
-        if ln > 4:
-            ux, uy = dx / ln, dy / ln
-            head = QPolygonF([QPointF(bx + ux * 3, by + uy * 3), QPointF(bx - ux * 12 - uy * 6, by - uy * 12 + ux * 6),
-                              QPointF(bx - ux * 12 + uy * 6, by - uy * 12 - ux * 6)])
-            painter.setPen(QPen(QColor(0, 0, 0, 220), 2))
-            painter.setBrush(yellow)
-            painter.drawPolygon(head)
-            step = feeds.tick_minutes(self.track_minutes)
-            m = step
-            while m < self.track_minutes:
-                f = m / self.track_minutes
-                px, py = ax + dx * f, ay + dy * f
-                seg(px - uy * 6, py + ux * 6, px + uy * 6, py - ux * 6, 1.8)
-                if ln > 80:
-                    self._halo_text(painter, px + uy * 12 - 12, py - ux * 12 + 4,
-                                    feeds.local_hm(start + timedelta(minutes=m)).split(" ")[0], yellow, font)
-                m += step
-            self._halo_text(painter, bx + ux * 16 - 12, by + uy * 16 + 4,
-                            feeds.local_hm(start + timedelta(minutes=self.track_minutes)).split(" ")[0], yellow, font)
         painter.setPen(QPen(QColor(0, 0, 0), 1.5))
         painter.setBrush(QColor(255, 255, 255))
         painter.drawEllipse(QPointF(ax, ay), 6, 6)
         painter.setBrush(yellow)
-        painter.drawEllipse(QPointF(bx, by), 4.5, 4.5)
+        painter.drawEllipse(QPointF(bx, by), 5, 5)
 
     def _paint_live_tools(self, painter, vt):
         self._paint_track(painter, vt)

@@ -287,7 +287,7 @@ class MenusMixin:
                                     ("xsection", "X-Section", "Cross section: drag a line across a storm (X)",
                                      "xsection"),
                                     ("measure", "Measure", "Drag to measure distance / bearing (M)", "measure"),
-                                    ("track", "Track", "Storm track: click a storm, then drag the yellow arrowhead to "
+                                    ("track", "Track", "Storm track: click a storm, then drag the yellow end of its cone to "
                                      "where it's going – shows when it reaches the towns ahead (T)", "track"),
                                     ("box3d", "3D", "Drag a box around a storm to see it in 3-D (B)", "box3d")):
             act = QAction(text, self, checkable=True)

@@ -8,6 +8,7 @@ from PySide6.QtGui import QColor, QPen, QPolygonF
 
 from ..products.geometry import aeqd_forward
 from ..render.fonts import ui_font
+from . import stormcone
 
 ML_COLORS = {1: QColor(120, 200, 255, 220), 2: QColor(60, 255, 160, 220),
              3: QColor(255, 220, 90, 220), 4: QColor(255, 120, 120, 220)}
@@ -20,6 +21,10 @@ class Level3Overlay:
         self.settings = settings
         self.frame = None
         self._offset_cache = {}
+        # frame, NST product -> {storm id: strongest reflectivity near it (dBZ)}, or None while it's worked out
+        self.strength_fn = None
+        self.label_fn = None                 # datetime -> '2:30 PM'
+        self.units = "mi"                    # distance units: speeds in mph / kt / km/h
 
     def _products(self):
         f = self.frame
@@ -98,34 +103,121 @@ class Level3Overlay:
 
         if ov.get("storm_tracks") and "NST" in prods:
             prod = prods["NST"]
-            for g in prod.graphics:
-                if g["kind"] != "storm" or not near(prod, g):
+            ox, oy = self._offset(prod, view)
+            for st in self.storms(view):
+                g = st["g"]
+                if not near(prod, g) and not (st["cone"] is not None and self._cone_near(st["cone"], vt)):
                     continue
-                cur = S(prod, g["x"], g["y"])
-                if g.get("past"):
-                    pts = [S(prod, x, y) for x, y in g["past"]]
-                    painter.setPen(QPen(QColor(0, 0, 0, 200), 3))
-                    painter.drawPolyline(QPolygonF(pts))
-                    painter.setPen(QPen(QColor(255, 255, 255), 1.3))
-                    painter.drawPolyline(QPolygonF(pts))
-                    painter.setBrush(QColor(255, 255, 255))
-                    for q in pts[1:]:
-                        painter.drawEllipse(q, 2, 2)
-                if g.get("fcst"):
-                    pts = [S(prod, x, y) for x, y in g["fcst"]]
-                    painter.setPen(QPen(QColor(0, 0, 0, 200), 3))
-                    painter.drawPolyline(QPolygonF(pts))
-                    painter.setPen(QPen(QColor(90, 200, 255), 1.5))
-                    painter.drawPolyline(QPolygonF(pts))
-                    for q in pts[1:]:
-                        painter.drawLine(QPointF(q.x() - 3, q.y() - 3), QPointF(q.x() + 3, q.y() + 3))
-                        painter.drawLine(QPointF(q.x() - 3, q.y() + 3), QPointF(q.x() + 3, q.y() - 3))
-                painter.setPen(QPen(QColor(0, 0, 0), 1))
-                painter.setBrush(QColor(255, 255, 255))
-                painter.drawEllipse(cur, 3.5, 3.5)
-                if g.get("id"):
-                    view._halo_text(painter, cur.x() + 6, cur.y() - 5, g["id"],
-                                    view.colors.get("label_text", QColor(255, 255, 255)))
+                self._paint_storm(painter, vt, view, prod, st, ox, oy)
+
+    # ------------------------------------------------------------------ storm tracks
+    def _start(self, prod):
+        return prod.vol_time or prod.time
+
+    def storms(self, view) -> list:
+        """Every NST cell: {"g": its graphic, "uv": motion (km/min) or None, "dbz": strongest echo near it or None,
+        "cone": its Cone (in the view's km) when it's strong and moving, else None}."""
+        prods = self._products()
+        prod = prods.get("NST") if prods else None
+        if prod is None:
+            return []
+        key = (prod.uid, view.lat0, view.lon0, id(self.frame))
+        cached = getattr(self, "_storms_key", None)
+        strengths = self.strength_fn(self.frame, prod) if self.strength_fn is not None else None
+        if cached == key and getattr(self, "_storms_have_dbz", False) == (strengths is not None):
+            return self._storms
+        ox, oy = self._offset(prod, view)
+        start = self._start(prod)
+        out = []
+        for g in prod.graphics:
+            if g["kind"] != "storm":
+                continue
+            uv = stormcone.motion(g.get("fcst"))
+            dbz = strengths.get(g.get("id"), strengths.get("*")) if strengths else None
+            cone = None
+            if uv is not None and dbz is not None and dbz >= stormcone.STRONG_DBZ and start is not None:
+                cone = stormcone.cone_for(g["x"] + ox, g["y"] + oy, uv, start)
+            out.append(dict(g=g, uv=uv, dbz=dbz, cone=cone, start=start))
+        self._storms, self._storms_key, self._storms_have_dbz = out, key, strengths is not None
+        return out
+
+    @staticmethod
+    def _cone_near(cone, vt):
+        bx0, by0, bx1, by1 = vt.world_bounds(pad=10.0)
+        xs = [p[0] for p in (cone.at(0, 0), cone.end())]
+        ys = [p[1] for p in (cone.at(0, 0), cone.end())]
+        return max(xs) >= bx0 and min(xs) <= bx1 and max(ys) >= by0 and min(ys) <= by1
+
+    def _paint_storm(self, painter, vt, view, prod, st, ox, oy):
+        g = st["g"]
+
+        def S(x, y):
+            return QPointF(*vt.to_screen(x + ox, y + oy))
+        cur = S(g["x"], g["y"])
+        cone = st["cone"]
+        if g.get("past"):
+            pts = [S(x, y) for x, y in g["past"]]
+            painter.setPen(QPen(QColor(0, 0, 0, 170), 3))
+            painter.drawPolyline(QPolygonF(pts))
+            painter.setPen(QPen(QColor(255, 255, 255, 230 if cone else 160), 1.3))
+            painter.drawPolyline(QPolygonF(pts))
+            painter.setBrush(QColor(255, 255, 255, 230 if cone else 160))
+            for q in pts[1:]:
+                painter.drawEllipse(q, 1.8, 1.8)
+        if cone is not None:
+            label = self.label_fn or (lambda t: f"{t:%H:%MZ}")
+            stormcone.paint(painter, vt.to_screen, cone, st["start"], label, view._halo_text, ui_font(8, True))
+        elif g.get("fcst"):
+            # a weak or slow cell: just its forecast line, faint
+            pts = [S(x, y) for x, y in g["fcst"]]
+            painter.setPen(QPen(QColor(0, 0, 0, 140), 2.6))
+            painter.drawPolyline(QPolygonF(pts))
+            painter.setPen(QPen(QColor(150, 210, 255, 190), 1.2))
+            painter.drawPolyline(QPolygonF(pts))
+        painter.setPen(QPen(QColor(0, 0, 0), 1))
+        painter.setBrush(QColor(255, 255, 255))
+        painter.drawEllipse(cur, 3.8 if cone else 2.8, 3.8 if cone else 2.8)
+        if g.get("id") and (cone is not None or vt.scale > 1.2):
+            view._halo_text(painter, cur.x() + 6, cur.y() - 5, g["id"],
+                            view.colors.get("label_text", QColor(255, 255, 255)), ui_font(8, True))
+
+    def storm_at(self, view, x, y, tol):
+        """The storm a click at (x, y) (view km) lands on: near a cell's position, or inside a cone."""
+        ov = self.settings["overlays"]
+        if not ov.get("storm_tracks"):
+            return None
+        prods = self._products()
+        prod = prods.get("NST") if prods else None
+        if prod is None:
+            return None
+        ox, oy = self._offset(prod, view)
+        best = None
+        for st in self.storms(view):
+            g = st["g"]
+            d = math.hypot(g["x"] + ox - x, g["y"] + oy - y)
+            if d < tol * 1.5 and (best is None or d < best[0]):
+                best = (d, st)
+        if best is not None:
+            return best[1]
+        inside = [st for st in self.storms(view) if st["cone"] is not None and st["cone"].near_centre(x, y, tol * 1.5)]
+        return min(inside, key=lambda st: st["cone"].length) if inside else None
+
+    def storm_card(self, view, st) -> dict:
+        """What the details panel shows for a storm: id, motion, strength, towns in its path."""
+        prods = self._products()
+        prod = prods["NST"]
+        ox, oy = self._offset(prod, view)
+        g, uv = st["g"], st["uv"]
+        card = dict(id=g.get("id") or "", xy=(g["x"] + ox, g["y"] + oy), dbz=st["dbz"], start=st["start"],
+                    kmh=None, heading=None, towns=[], site=prod.site)
+        if uv is not None:
+            card["kmh"], card["heading"] = stormcone.speed_kmh(*uv), stormcone.heading(*uv)
+            cone = st["cone"] or (stormcone.cone_for(g["x"] + ox, g["y"] + oy, uv, st["start"]) if st["start"] else None)
+            if cone is not None:
+                maps = view.maps
+                card["towns"] = cone.towns(getattr(maps, "city_xy", None), getattr(maps, "city_pop", None),
+                                           getattr(maps, "city_name", None))
+        return card
 
     def hover(self, x, y, tol):
         prods = self._products()
@@ -150,12 +242,12 @@ class Level3Overlay:
                         txt = f"Hail: POSH {g.get('posh')}%  POH {g.get('poh')}%  max {g.get('size')}\""
                     else:
                         txt = f"Storm {g.get('id') or ''}"
-                        if g.get("fcst") and len(g["fcst"]) > 1:
-                            (x0, y0), (x1, y1) = g["fcst"][0], g["fcst"][-1]
-                            mins = 15 * (len(g["fcst"]) - 1)
-                            spd = math.hypot(x1 - x0, y1 - y0) / (mins / 60) / 1.852
-                            dirn = (math.degrees(math.atan2(x1 - x0, y1 - y0)) + 180) % 360
-                            txt += f"  motion {dirn:03.0f}° @ {spd:.0f} kt"
+                        uv = stormcone.motion(g.get("fcst"))
+                        if uv is not None:
+                            hd = stormcone.heading(*uv)
+                            txt += (f"  moving {stormcone.compass(hd)} ({hd:.0f}°) at "
+                                    f"{stormcone.speed_text(stormcone.speed_kmh(*uv), self.units)}")
+                        txt += "  ·  click for the towns in its path"
                     cands.append((d, txt))
         if cands:
             return min(cands)[1]

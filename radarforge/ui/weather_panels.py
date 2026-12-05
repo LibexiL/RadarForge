@@ -51,7 +51,7 @@ class SeverePanel(ChipPage):
         self.sync_spc()
 
         s = self.section("sev_tools", "Storm tools on the radar")
-        s.chip(ov.get("storm_tracks"), "Storm tracks", "Level III storm cell tracks and forecast positions (NST)")
+        s.chip(ov.get("storm_tracks"), "Storm tracks", "Where each storm is headed (NWS storm cell tracking, NST): strong storms get a cone with times every 15 minutes; click one for the towns in its path")
         s.chip(ov.get("hail"), "Hail markers", "Level III hail index (NHI)")
         s.chip(ov.get("storm_flags"), "Storm flags", "Automatic flags for rotation, possible debris and hail")
         # MRMS swaths: on / off chips (one MRMS product is shown at a time; Layers has the full choice)

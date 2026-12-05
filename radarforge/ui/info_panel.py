@@ -9,7 +9,7 @@ import html
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 from PySide6.QtCore import QObject, QPoint, Qt, QTimer, QUrl, Signal
@@ -69,6 +69,13 @@ def item_title(it) -> str:
         return f"{name} report" + (f" ({mag})" if mag else "")
     if k == "chaser":
         return f"Storm chaser: {o['name']}"
+    if k == "storm":
+        from ..features import stormcone
+        head = f"Storm {o['id']}".strip()
+        if o.get("kmh") is not None:
+            head += (f" · {stormcone.speed_text(o['kmh'], o.get('units', 'mi'))} "
+                     f"{o['heading']:.0f}° {stormcone.compass(o['heading'])}")
+        return head
     return o["title"]
 
 
@@ -83,6 +90,8 @@ def item_rgb(it, main) -> tuple:
     if k == "chaser":
         from ..features.chasers import chaser_color
         return chaser_color(o.get("time"), datetime.now(timezone.utc))
+    if k == "storm":
+        return (235, 235, 235)
     return feeds.CAT_RGB.get(o.get("cat"), (200, 200, 200))
 
 
@@ -242,6 +251,8 @@ class InfoPanel(QDialog):
                 rows, text = self._report(o)
             elif k == "chaser":
                 rows = self._chaser(o)
+            elif k == "storm":
+                rows, note = self._storm(o)
             else:
                 rows = [tuple(line.split(": ", 1)) if ": " in line else ("", line) for line in o["lines"]]
         self.setWindowTitle(item_title(it))
@@ -408,6 +419,38 @@ class InfoPanel(QDialog):
         rows.append(("Source", "Spotter Network"))
         return rows
 
+    def _storm(self, o):
+        """Towns in the storm's path with when it gets there, then what it is."""
+        from ..features import stormcone
+        rows = []
+        start = o.get("start")
+        now = datetime.now(timezone.utc)
+        for name, mins, _x, _y in o.get("towns") or []:
+            if start is None:
+                rows.append((name, f"{mins:.0f} min"))
+                continue
+            at = start + timedelta(minutes=mins)
+            if o.get("live"):
+                left = round((at - now).total_seconds() / 60)
+                rows.append((name, (f"{left} min" if left > 0 else "now") + f"  ({feeds.local_hm(at)})"))
+            else:
+                rows.append((name, f"{feeds.local_hm(at)}  (+{mins:.0f} min)"))
+        if not rows:
+            rows.append(("", "No towns in its path in the next hour" if o.get("kmh") is not None
+                         else "Not moving enough to forecast a path"))
+        rows.append(("", ""))
+        if o.get("kmh") is not None:
+            rows.append(("Moving", f"toward the {stormcone.compass(o['heading'])} ({o['heading']:.0f}°) at "
+                                   f"{stormcone.speed_text(o['kmh'], o.get('units', 'mi'))}"))
+        if o.get("dbz") is not None and o["dbz"] < 90:
+            rows.append(("Strongest echo", f"{o['dbz']:.0f} dBZ"))
+        if start is not None:
+            rows.append(("Tracked at", when(start)))
+        rows.append(("Source", f"NWS storm cell tracking (NST), {o.get('site') or 'radar'}"))
+        note = ("The path is the NWS forecast of where this storm's core goes, widened to allow for it turning. "
+                "Times are estimates; follow the official warnings.")
+        return rows, note
+
     def _text_for(self, key, fn, what):
         """(text, note) for a downloaded text: the text once it's in, or a note while it loads / if it failed."""
         if key in self._texts:
@@ -461,7 +504,7 @@ class InfoPanel(QDialog):
         elif k == "mcd" and o.get("xy"):
             xy = np.concatenate(o["xy"])
             _zoom_to(self.main, xy[:, 0], xy[:, 1])
-        elif k in ("report", "chaser") and "xy" in o:
+        elif k in ("report", "chaser", "storm") and "xy" in o:
             view.set_view(float(o["xy"][0]), float(o["xy"][1]), max(view.scale, 4.0))
 
     def _open_web(self):

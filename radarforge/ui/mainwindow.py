@@ -523,6 +523,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self.view.show_tdwr = bool(s["map_layers"].get("tdwr_sites", False))
         self.view.link_cursor = bool(s["cursor_link"])
         self.view.distance_units = s["distance_units"]
+        self.l3ov.units = s["distance_units"]
         self.view.show_legend = bool(s["show_legend"])
         self.view.invert_wheel = bool(s["invert_scroll"])
         self.view.hover_text = bool(s["hover_text"])

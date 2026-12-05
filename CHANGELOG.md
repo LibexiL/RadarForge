@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.30.0 – 2026-12-05
+
+**Storm track cones, automatically.**
+
+- Every strong storm (50 dBZ or more) the radar is tracking now gets a cone showing where it's headed over the
+  next hour: a widening fan with a centre line, a cross line every quarter hour and the clock time at each, and
+  the storm's past track behind it. Weaker cells keep a thin line. They come from the NWS storm cell tracking
+  (Level III NST) for each scan, live and in archives, whenever Storm tracks is on (it is by default).
+- Click a storm, or its cone's centre line, for its card: speed and heading ("25 mph 43° NE"), how strong it is,
+  and the towns in its path with how long until it gets there (or the time, for archive scans).
+- The storm track you place by hand is drawn the same way (in yellow), and its arrival times are the towns in
+  its cone.
+
 ## 1.29.0 – 2026-12-01
 
 **Live video in the camera window.**
