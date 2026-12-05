@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.30.1 – 2026-12-05
+
+- Storm track cones are outlines only (no shading), so the radar underneath shows through.
+
 ## 1.30.0 – 2026-12-05
 
 **Storm track cones, automatically.**

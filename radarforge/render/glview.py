@@ -1189,7 +1189,7 @@ class RadarView(QOpenGLWindow):
         cone = self._track_cone()
         if cone is not None:
             stormcone.paint(painter, vt.to_screen, cone, start, feeds.local_hm, self._halo_text, font,
-                            edge=yellow, fill=QColor(255, 210, 60, 40))
+                            edge=yellow)
         for name, mins, x, y in t["etas"]:
             sx, sy = vt.to_screen(x, y)
             painter.setPen(QPen(yellow, 1.8))

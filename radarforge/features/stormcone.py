@@ -167,21 +167,21 @@ def cone_for(x0, y0, uv, start: datetime) -> Cone | None:
 # --------------------------------------------------------------------------- drawing (Qt)
 def paint(painter, to_screen, cone: Cone, start: datetime, label_fn, halo_text, font, edge=None, fill=None,
           labels: bool = True):
-    """Draws [cone]: a light fan, its outline, the centre line, a cross line and a clock time every quarter hour.
+    """Draws [cone]: its outline, the centre line, a cross line and a clock time every quarter hour.
     to_screen(x, y) -> (sx, sy); label_fn(datetime) -> '2:30 PM'; halo_text(painter, x, y, text, colour, font)."""
     from PySide6.QtCore import QPointF, Qt
     from PySide6.QtGui import QColor, QFontMetricsF, QPen, QPolygonF
 
     edge = edge or QColor(255, 255, 255)
-    fill = fill or QColor(235, 235, 235, 52)
     halo = QColor(0, 0, 0, 170)
 
     def P(xy):
         return QPointF(*to_screen(*xy))
     poly = QPolygonF([P(p) for p in cone.outline()])
-    painter.setPen(Qt.NoPen)
-    painter.setBrush(fill)
-    painter.drawPolygon(poly)
+    if fill is not None:                       # (an outline by default: the radar shows through)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(fill)
+        painter.drawPolygon(poly)
     painter.setBrush(Qt.NoBrush)
 
     def line(a, b, w):
