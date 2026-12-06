@@ -140,8 +140,8 @@ class DataManager(QObject):
                 self.frames = self.frames[-n:]
 
     def _early_frame(self, gen, f, tmp, nbytes, early, total):
-        """A frame from the first part of an archive file (its complete lowest sweeps), shown until the
-        whole file is in and replaces it."""
+        """A frame from the first part of a volume file (its complete lowest sweeps), shown until the whole
+        file is in and replaces it."""
         def stale():
             return gen != self._gen
 
@@ -175,7 +175,8 @@ class DataManager(QObject):
                 ready = early["ready"]
             self._emit_frames()
             if ready and ready < total:
-                self.status.emit(f"Archive: lowest tilt ready for {ready} of {total} volumes, full files "
+                what = "Archive" if self.mode == "archive" else "Live loop"
+                self.status.emit(f"{what}: lowest tilt ready for {ready} of {total} volumes, full files "
                                  "still downloading…")
         self._decode_pool.submit(job)
 
@@ -619,8 +620,9 @@ class DataManager(QObject):
         def one(f):
             return f, aws.fetch_file(aws.L2_BUCKET, f.key, cancelled=stale)
 
-        # archive: the first fifth of every file first (the lowest tilts live there: each is decoded and
-        # shown as soon as it's in), then the rest of each file; live: whole files, several at once
+        # the first 30% of every file first (the lowest tilts live there: each is decoded and shown as soon as
+        # it's in), then the rest of each file. Live, too: the loop behind the newest volume used to wait for
+        # whole files (5-15 MB each) before any of it showed
         parts = {}
 
         def head(f):
@@ -631,18 +633,25 @@ class DataManager(QObject):
             except OSError:
                 pass
             part = path.with_name(path.name + ".part")
-            h = max(2_000_000, int(f.size * 0.2)) if f.size else 3_000_000
+            # (30%: the lowest tilt's velocity cut comes after its reflectivity cut, 22-34% of the way in)
+            h = max(2_500_000, int(f.size * 0.3)) if f.size else 3_500_000
             if f.size and h >= f.size:
-                h = f.size
+                return one(f)                    # a small file (clear air): all of it in one go
             parts[f.key] = (part, h)
             got = aws.fetch_range(aws.L2_BUCKET, f.key, 0, h - 1, part, cancelled=stale)
-            if f.size and h >= f.size:
-                os.replace(part, path)
-                return f, path
             self._early_frame(gen, f, str(part), got, early, total)
             return f, None
 
         def tail(f):
+            hf = heads.get(f.key)
+            if hf is not None:
+                # its first part first (queued before every tail, so already running or done: no deadlock); a
+                # tail that started first used to ask for bytes past the end of a small file
+                try:
+                    if hf.result()[1] is not None:
+                        return f, None               # the first part was the whole file: it's counted there
+                except Exception:
+                    pass
             path = aws.cached_path(aws.L2_BUCKET, f.key)
             try:
                 if path.stat().st_size > 0:
@@ -663,20 +672,19 @@ class DataManager(QObject):
             os.replace(part, path)
             return f, path
 
-        if archive:
+        heads = {}
+        if len(files) > 1:
             # the first file's start on its own (it's what shows first), then every file's start, then the rest
-            futures = [self._dl_pool.submit(head, f) for f in files[:1]]
+            heads[files[0].key] = self._dl_pool.submit(head, files[0])
+            futures = [heads[files[0].key]]
             wait(futures, timeout=1.5)
             if not stale():
-                futures += [self._dl_pool.submit(head, f) for f in files[1:]]
+                for f in files[1:]:
+                    heads[f.key] = self._dl_pool.submit(head, f)
+                    futures.append(heads[f.key])
                 futures += [self._dl_pool.submit(tail, f) for f in files]
         else:
-            # the first file on its own (it's what shows first), then the rest several at once
-            futures = [self._dl_pool.submit(one, f) for f in files[:1]]
-            if futures:
-                wait(futures, timeout=1.5)
-            if not stale():
-                futures += [self._dl_pool.submit(one, f) for f in files[1:]]
+            futures = [self._dl_pool.submit(one, f) for f in files]
         failed = 0
         try:
             for fut in futures:
@@ -1085,6 +1093,7 @@ class DataManager(QObject):
                         else:
                             f.l2_path = p
                             f.l2_rev += 1
+                            f.revision += 1
                     self._emit_frames()
                     continue
                 if l2_err is not None and _looks_level2(p):
@@ -1093,8 +1102,6 @@ class DataManager(QObject):
                     continue
                 try:
                     prod = read_level3(p, awips_hint=_awips_from_name(p))
-                    if prod.site and get_site("K" + prod.site[-3:]) and not self.frames:
-                        pass
                     self.attach_l3(prod, gen)
                     self._emit_frames()
                 except Exception as exc:

@@ -117,6 +117,15 @@ def classify(t2_k, td2_k, flags: dict, cell_km: float):
     return np.where(np.isfinite(t2_k), codes, -1).astype(np.int8)
 
 
+HRRR_START = datetime(2014, 7, 30, 18, tzinfo=timezone.utc)      # the first HRRR run in NOAA's archive
+
+
+def _unreachable(exc) -> bool:
+    """A failure that means the model server can't be reached at all (not just a missing file)."""
+    import requests
+    return isinstance(exc, (requests.ConnectionError, requests.Timeout))
+
+
 def surface_grid(lat0, lon0, t: datetime | None, wait=True):
     """The HRRR surface grid for the hour of t (None: now) around (lat0, lon0); None if it can't be had."""
     t = (t or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -134,11 +143,17 @@ def surface_grid(lat0, lon0, t: datetime | None, wait=True):
         return None
     m = models.MODELS["hrrr"]
     last = None
+    if hour < HRRR_START:                   # before the HRRR archive: nothing to ask for
+        with _LOCK:
+            _FAILED[key] = time.time()
+        return None
     for run, fh in _hours_for(t):
         try:
             rows = models.get_idx(m, run, fh)
         except Exception as exc:
             last = exc
+            if _unreachable(exc):           # offline or the server is down: the other hours won't come either
+                break
             continue
         picks = {}
         for name, var in (("crain", "CRAIN"), ("csnow", "CSNOW"), ("cicep", "CICEP"), ("cfrzr", "CFRZR"),

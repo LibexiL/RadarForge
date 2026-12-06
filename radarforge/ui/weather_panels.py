@@ -40,6 +40,8 @@ class SeverePanel(ChipPage):
         s = self.section("sev_reports", "Storm reports & chasers")
         s.chip(ov.get("reports"), "Storm reports", "Tornado, hail, wind and flood reports")
         s.chip(ov.get("chasers"), "Storm chasers", "Spotter Network chasers (click one for their details)")
+        s.button("Chasers I follow…", lambda: m.show_panel("chasers"),
+                 "The storm chasers you follow: where they are, go to them, keep the map on one")
         s.chip(m.sn_rep_act, "Spotter reports", "Add Spotter Network reports to the NWS ones (live)")
         s.segment("Last", m.rep_hours_group.actions(), ["1h", "3h", "6h", "12h", "24h"])
 

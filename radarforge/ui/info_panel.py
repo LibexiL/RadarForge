@@ -181,12 +181,17 @@ class InfoPanel(QDialog):
         self.web.clicked.connect(self._open_web)
         self.copy = QPushButton("Copy text")
         self.copy.clicked.connect(self._copy)
+        self.follow = QPushButton("Follow")
+        self.follow.setToolTip("Add this chaser to the ones you follow (Storms → Chasers): ringed in gold on the "
+                               "map, with their name")
+        self.follow.clicked.connect(self._follow)
         close = QPushButton("Close")
         close.clicked.connect(self.close)
         row = QHBoxLayout()
         row.addWidget(self.go)
         row.addWidget(self.web)
         row.addWidget(self.copy)
+        row.addWidget(self.follow)
         row.addStretch(1)
         row.addWidget(close)
         lay = QVBoxLayout(self)
@@ -240,6 +245,7 @@ class InfoPanel(QDialog):
         self._gfx = gfx
         self.web.setVisible(gfx is not None)
         self.go.setVisible(k != "outlook")
+        self._follow_button()
         if k == "alert":
             rows, area, text, sub, note = self._alert(o)
             self._highlight(o.uid)
@@ -490,6 +496,25 @@ class InfoPanel(QDialog):
         else:
             wo.selected_uid = self._selected = uid
         self.main.view.update()
+
+    def _follow_button(self):
+        it = self.cur
+        is_chaser = it is not None and it["kind"] == "chaser"
+        self.follow.setVisible(is_chaser)
+        if is_chaser:
+            on = self.main.chasers.is_followed(it["obj"]["name"])
+            self.follow.setText("Unfollow" if on else "Follow")
+
+    def _follow(self):
+        it = self.cur
+        if it is None or it["kind"] != "chaser":
+            return
+        name = it["obj"]["name"]
+        on = not self.main.chasers.is_followed(name)
+        self.main.chasers.follow(name, on)
+        self._follow_button()
+        if on:
+            self.main._status_msg(f"Following {name}: they're in Storms → Chasers, ringed in gold on the map")
 
     def _go(self):
         from .panels import _zoom_to

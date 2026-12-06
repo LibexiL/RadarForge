@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.32.0 – 2026-12-06
+
+**Chasers you follow, faster live loops, and a round of bug fixes.**
+
+- **Chasers I follow** (new tab beside Storms in the side panel, also under Severe → Chasers I follow…): pick the
+  storm chasers you want to keep an eye on – type a name (it suggests names from the Spotter Network as you
+  type) or click a chaser on the map and press Follow on their card. The list shows where each one is ("8 mi SW
+  of Norman"), how far they are from your location and whether they're moving. Go to jumps the map to them;
+  Keep centred follows one as they drive. Followed chasers show on the map with a gold ring and name even when
+  the Chasers layer is off, and are drawn on top of the others.
+- **Faster live loops:** the first part of every scan in the loop now downloads first, then the rest, so the
+  whole loop shows up and plays well before the full files are in (in testing: first frame about twice as fast,
+  all 8 frames on screen in about 4 s instead of 7 s). The first part is a bit bigger too, so the lowest
+  velocity tilt is in it.
+- **Precip type** no longer hangs for half a minute when the model server can't be reached (it gives up after a
+  few seconds and tries again later), and doesn't try at all for dates before the HRRR existed (mid-2014).
+- **Settings, tidied:** Environment's two hail heights are now on the Display page. Alerts became "Alerts &
+  warnings" and has going to the nearest warning and how long new warnings flash; Warnings became "Warning
+  colours" and is just the line colours and styles.
+- **Menus, tidied:** Storm motion moved from Radar → Tilt to Tools (beside the other storm tools); the Melting
+  layer moved into the Winter submenu, so the one-item "Radar overlays" submenu is gone; Tools → Mouse tools
+  has Undo last drawing and Clear all drawings.
+
+Bugs fixed:
+
+- A damaged or hand-edited settings file (a wrong type, a missing value, a broken list entry) could stop the app
+  from starting or crash a panel. Every setting is now checked when it loads, and anything wrong falls back to
+  its default.
+- Archive → Browse: changing radar or date quickly could show the listing for the earlier choice, and closing the
+  window while it was still listing could crash.
+- Warnings: a malformed or partial response from the NWS or IEM could stop the warnings list from updating, and
+  times without a time zone were read wrong.
+- Placefiles with a huge or non-numeric coordinate could stop the whole placefile loading; the bad object is now
+  skipped.
+- Opening a radar's live loop could count small files twice and race with itself when switching radar.
+- Satellite frame times without a time zone, a loop speed setting of 0, Level III text-only products (now a
+  clear "no image in this product" message), and short colour codes like #fa0 in themes.
+- Opening a file for a scan that's already in the loop now shows the new file; the map kept showing the old one.
+
+Behind the scenes: the biggest code files (the map view, the settings window and the warnings code) are split
+into smaller parts, each doing one thing.
+
 ## 1.31.0 – 2026-12-05
 
 **A pen, and a tidier Alerts panel.**

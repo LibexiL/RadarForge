@@ -425,3 +425,46 @@ def test_fetch_range_appends(tmp_path, monkeypatch):
     assert aws.fetch_range("b", "k", 0, 999, part, progress=lambda p, got, tot: seen.append((got, tot))) == 1000
     assert aws.fetch_range("b", "k", 1000, None, part) == len(blob) - 1000
     assert part.read_bytes() == blob and seen[-1] == (1000, len(blob))
+
+
+def test_live_loop_downloads_first_parts_then_the_rest(dm, monkeypatch, tmp_path):
+    # big files come in two parts (the lowest tilts first), small ones whole; no request reaches past a file's
+    # end, every file is counted once, and every frame ends up with its whole file
+    t = datetime(2026, 10, 9, 12, tzinfo=timezone.utc)
+    sizes = [9_000_000, 1_200_000, 12_000_000, 2_000_000, 8_000_000]
+    files = [aws.L2File(f"2026/10/09/KTLX/KTLX20261009_{12 - i:02d}0000_V06", t - timedelta(minutes=5 * i), sz)
+             for i, sz in enumerate(sizes)]
+    size_of = {f.key: f.size for f in files}
+    calls, whole = [], []
+    monkeypatch.setattr(aws, "cached_path", lambda b, k: tmp_path / k.split("/")[-1])
+
+    def fetch_range(bucket, key, start, end, part, cancelled=None, progress=None, timeout=60):
+        calls.append((key, start, end))
+        assert start < size_of[key] and (end is None or end < size_of[key])
+        time.sleep(0.01)
+        n = (size_of[key] if end is None else end + 1) - start
+        with open(part, "wb" if start == 0 else "ab") as fh:
+            fh.write(b"\0" * n)
+        return n
+
+    def fetch_file(bucket, key, timeout=60, cancelled=None, progress=None):
+        whole.append(key)
+        p = tmp_path / key.split("/")[-1]
+        p.write_bytes(b"\0" * size_of[key])
+        return p
+    monkeypatch.setattr(aws, "fetch_range", fetch_range)
+    monkeypatch.setattr(aws, "fetch_file", fetch_file)
+    monkeypatch.setattr(dm, "_decode_ahead", lambda gen, f: None)
+    monkeypatch.setattr(dm, "_early_frame", lambda *a: None)
+    seen = []
+    dm.progress.connect(lambda done, total: seen.append((done, total)))
+    dm.mode = "live"
+    dm._load_l2_files(dm._gen, files)
+    assert sorted(whole) == sorted(f.key for f in files if f.size <= 2_500_000)     # small ones: one request
+    big = [f.key for f in files if f.size > 2_500_000]
+    assert sorted({k for k, s, e in calls if s == 0}) == sorted(big)                 # first parts
+    assert sorted({k for k, s, e in calls if s > 0}) == sorted(big)                  # then the rest
+    assert seen[-1] == (len(files), len(files)) and max(d for d, _t in seen) == len(files)
+    assert len(dm.frames) == len(files) and all(f.l2_path for f in dm.frames)
+    for f in files:
+        assert (tmp_path / f.key.split("/")[-1]).stat().st_size == f.size

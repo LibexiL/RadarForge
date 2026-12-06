@@ -140,6 +140,8 @@ def parse_placefile(text: str, url: str = "") -> Placefile:
                 nums = [float(p) for p in parts if p != ""]
             except ValueError:
                 continue
+            if not all(math.isfinite(n) for n in nums):        # ("inf" / "nan" parse, but can't be drawn)
+                continue
             block["verts"].append(nums)
             continue
         if ":" not in line:
@@ -176,14 +178,14 @@ def parse_placefile(text: str, url: str = "") -> Placefile:
                 if len(parts) >= 2:
                     t0, t1 = _parse_time(parts[0]), _parse_time(parts[1])
             elif key == "object":
-                obj = (float(args[0]), float(args[1]))
+                obj = (_ff(args[0]), _ff(args[1]))
             elif key == "place":
-                lat, lon = float(args[0]), float(args[1])
+                lat, lon = _ff(args[0]), _ff(args[1])
                 label = ",".join(args[2:]).strip()
                 pf.items.append(PFItem("place", np.array([lat]), np.array([lon]), color, text=label,
                                        threshold=threshold, t0=t0, t1=t1))
             elif key == "text":
-                a, b = float(args[0]), float(args[1])
+                a, b = _ff(args[0]), _ff(args[1])
                 font = int(float(args[2])) if len(args) > 2 and args[2] else 1
                 txt = _unescape(args[3]) if len(args) > 3 else ""
                 hover = _unescape(args[4]) if len(args) > 4 else ""
@@ -192,7 +194,7 @@ def parse_placefile(text: str, url: str = "") -> Placefile:
                 _anchor(it, obj)
                 pf.items.append(it)
             elif key == "icon":
-                a, b = float(args[0]), float(args[1])
+                a, b = _ff(args[0]), _ff(args[1])
                 it = PFItem("icon", np.array([a]), np.array([b]), color, angle=float(args[2] or 0),
                             icon_file=int(float(args[3])), icon_num=int(float(args[4])),
                             hover=_unescape(args[5]) if len(args) > 5 else "",
@@ -204,9 +206,17 @@ def parse_placefile(text: str, url: str = "") -> Placefile:
                              width=float(args[0]) if key == "line" and args and args[0] else 1.0,
                              hover=_unescape(args[2]) if key == "line" and len(args) > 2 else "",
                              image=_join(url, args[0]) if key == "image" and args else "")
-        except (ValueError, IndexError):
+        except (ValueError, IndexError, OverflowError):
             continue
     return pf
+
+
+def _ff(x) -> float:
+    """A finite number (an "inf" / "nan" position raises ValueError, skipping that line)."""
+    v = float(x)
+    if not math.isfinite(v):
+        raise ValueError(x)
+    return v
 
 
 def _anchor(it: PFItem, obj):

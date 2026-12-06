@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import math
 from collections import OrderedDict
-from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -13,43 +12,20 @@ OpenGL.ERROR_CHECKING = False      # glGetError after every call is very slow
 OpenGL.ERROR_LOGGING = False
 from OpenGL import GL  # noqa: E402
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QSurfaceFormat,
-                           QTextDocument)
+from PySide6.QtGui import (QColor, QFontMetricsF, QImage, QPainter, QPen, QSurfaceFormat)
 from PySide6.QtOpenGL import QOpenGLWindow
 from PySide6.QtWidgets import QWidget
 
 from ..data.sites import all_sites
-from ..features import feeds, stormcone
 from ..products.geometry import aeqd_forward, aeqd_inverse, az_range, ground_range
 from . import shaders
 from .maps import DRAW_ORDER, LAYER_STYLE, MapData
 from .fonts import ui_font
+from .map_chrome import MapChromeMixin
+from .map_hover import MapHoverMixin
+from .map_tools import MapToolsMixin
 
-ND = -60000.0
-RFV = 60000.0
-
-# default map colours (a theme can override them, see themes.py)
-DEFAULT_COLORS = {
-    "map_bg": (8, 8, 12), "map_gap": (31, 31, 36), "panel_border": (70, 70, 80),
-    "active_border": (90, 140, 220), "halo": (0, 0, 0, 220),
-    "city_text": (225, 225, 225), "city_dot": (230, 230, 230),
-    "site_text": (205, 230, 210), "site_88d": (40, 150, 90), "site_tdwr": (150, 110, 200),
-    "site_current": (255, 215, 0), "rings": (200, 200, 215, 150),
-    "label_bg": (0, 0, 0, 185), "label_text": (240, 240, 245), "cursor": (255, 255, 255, 230),
-}
-LEGEND_H = 32
-HOVER_DELAY_MS = 400             # how long the mouse rests on something before its hover box shows
-HOVER_MAX_W = 360                # widest the hover box gets (px) before its text wraps
-
-LAYOUTS = {
-    1: [(0, 0, 1, 1)],
-    2: [(0, 0, .5, 1), (.5, 0, .5, 1)],
-    3: [(0, 0, 1 / 3, 1), (1 / 3, 0, 1 / 3, 1), (2 / 3, 0, 1 / 3, 1)],
-    4: [(0, 0, .5, .5), (.5, 0, .5, .5), (0, .5, .5, .5), (.5, .5, .5, .5)],
-    5: [(0, 0, 1 / 3, .5), (1 / 3, 0, 1 / 3, .5), (2 / 3, 0, 1 / 3, .5), (0, .5, .5, .5), (.5, .5, .5, .5)],
-    6: [(0, 0, 1 / 3, .5), (1 / 3, 0, 1 / 3, .5), (2 / 3, 0, 1 / 3, .5),
-        (0, .5, 1 / 3, .5), (1 / 3, .5, 1 / 3, .5), (2 / 3, .5, 1 / 3, .5)],
-}
+from .view_common import DEFAULT_COLORS, LEGEND_H, HOVER_DELAY_MS, LAYOUTS
 
 
 def default_format():
@@ -109,7 +85,7 @@ def window_format(depth=True):
     return fmt
 
 
-class RadarView(QOpenGLWindow):
+class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
     """The radar panels. A native OpenGL window (embedded with make_container()).
 
     It draws straight to its own window instead of through Qt's widget compositor
@@ -1064,231 +1040,6 @@ class RadarView(QOpenGLWindow):
             col = c["site_current"].lighter(115) if cur else QColor(150, 220, 255) if hov else c["site_text"]
             self._halo_text(painter, sx - fm.horizontalAdvance(sid) / 2, sy - size / 2 - 3, sid, col, self.font_site)
 
-    def set_box(self, box):
-        self.box3d = box
-        self.update()
-
-    def _tool_cursor(self):
-        return Qt.CrossCursor if self.tool in ("box3d", "xsection", "measure", "track", "pen") else Qt.ArrowCursor
-
-    def set_tool(self, tool):
-        self.tool = tool
-        self.setCursor(self._tool_cursor())
-
-    def _draw_box(self, painter, vt, box, live):
-        x0, y0, x1, y1 = box
-        a = QPointF(*vt.to_screen(min(x0, x1), max(y0, y1)))
-        b = QPointF(*vt.to_screen(max(x0, x1), min(y0, y1)))
-        r = QRectF(a, b)
-        painter.setBrush(QColor(80, 200, 255, 35 if live else 20))
-        painter.setPen(QPen(QColor(0, 0, 0, 200), 3.5))
-        painter.drawRect(r)
-        painter.setPen(QPen(QColor(90, 210, 255), 1.8, Qt.DashLine if live else Qt.SolidLine))
-        painter.drawRect(r)
-        unit = {"nm": 1.852, "km": 1.0, "mi": 1.609344}[self.distance_units]
-        txt = f"3-D  {abs(x1 - x0) / unit:.0f} × {abs(y1 - y0) / unit:.0f} {self.distance_units}"
-        self._halo_text(painter, r.left() + 4, r.top() - 5, txt, QColor(120, 220, 255), self.font_label)
-
-    def _paint_boxes(self, painter, vt):
-        if self.box3d is not None:
-            self._draw_box(painter, vt, self.box3d, False)
-
-    def _draw_line(self, painter, vt, label, x0, y0, x1, y1, color):
-        a = QPointF(*vt.to_screen(x0, y0))
-        b = QPointF(*vt.to_screen(x1, y1))
-        painter.setPen(QPen(QColor(0, 0, 0, 200), 4))
-        painter.drawLine(a, b)
-        painter.setPen(QPen(color, 2))
-        painter.drawLine(a, b)
-        painter.setBrush(color)
-        painter.drawEllipse(a, 3, 3)
-        painter.drawEllipse(b, 3, 3)
-        dist = math.hypot(x1 - x0, y1 - y0)
-        unit = {"nm": 1.852, "km": 1.0, "mi": 1.609344}[self.distance_units]
-        brg = (math.degrees(math.atan2(x1 - x0, y1 - y0)) + 360) % 360
-        txt = f"{dist / unit:.1f} {self.distance_units} @ {brg:03.0f}°"
-        if label == "xsection":
-            txt = "A → B  " + txt
-        self._halo_text(painter, (a.x() + b.x()) / 2 + 6, (a.y() + b.y()) / 2 - 6, txt, color, self.font_label)
-
-    def _paint_lines(self, painter, vt):
-        for line in self.persistent_lines:
-            self._draw_line(painter, vt, *line)
-
-    # ------------------------------------------------------------------ storm track
-    def _track_update(self):
-        t = self.track
-        if t is not None:
-            maps = self.maps
-            cone = self._track_cone()
-            t["etas"] = cone.towns(getattr(maps, "city_xy", None), getattr(maps, "city_pop", None),
-                                   getattr(maps, "city_name", None), min_pop=2000) if cone is not None else []
-        self.trackChanged.emit()
-        self.update_cursor()
-
-    def set_track(self, a, b=None):
-        """Places the storm at a (km); b defaults to where the storm motion takes it."""
-        if b is None:
-            b = self.track_default_fn(a[0], a[1], self.track_minutes) if self.track_default_fn else (a[0] + 30, a[1] + 15)
-        start = self.track_time_fn() if self.track_time_fn else None
-        self.track = {"a": tuple(a), "b": tuple(b), "start": start or datetime.now(timezone.utc), "etas": []}
-        self._track_update()
-
-    def set_track_minutes(self, m):
-        t = self.track
-        if t is not None and self.track_minutes > 0:
-            f = m / self.track_minutes
-            ax, ay = t["a"]
-            t["b"] = (ax + (t["b"][0] - ax) * f, ay + (t["b"][1] - ay) * f)
-        self.track_minutes = m
-        self._track_update()
-
-    def clear_track(self):
-        if self.track is not None:
-            self.track = None
-            self._track_update()
-
-    def track_motion(self):
-        """(km/h, heading degrees) of the track, or None."""
-        t = self.track
-        if t is None:
-            return None
-        dx, dy = t["b"][0] - t["a"][0], t["b"][1] - t["a"][1]
-        d = math.hypot(dx, dy)
-        if d < 0.05:
-            return None
-        return d / (self.track_minutes / 60.0), (math.degrees(math.atan2(dx, dy)) + 360) % 360
-
-    def _track_handle(self, pos):
-        t = self.track
-        i = self.panel_at(pos)
-        if t is None or i < 0:
-            return None
-        vt = self.transform(self.panels[i])
-        for name in ("b", "a"):
-            sx, sy = vt.to_screen(*t[name])
-            if math.hypot(sx - pos.x(), sy - pos.y()) < 11:
-                return name
-        return None
-
-    def _track_cone(self):
-        """The hand-placed track as a cone (from the storm at A, moving to B in track_minutes)."""
-        t = self.track
-        if t is None or self.track_minutes <= 0:
-            return None
-        ax, ay = t["a"]
-        u = (t["b"][0] - ax) / self.track_minutes
-        v = (t["b"][1] - ay) / self.track_minutes
-        if math.hypot(u, v) < 1e-4:
-            return None
-        step = feeds.tick_minutes(self.track_minutes)
-        mk = list(range(step, self.track_minutes, step)) + [self.track_minutes]
-        return stormcone.Cone(ax, ay, u, v, self.track_minutes, mk)
-
-    def _paint_track(self, painter, vt):
-        t = self.track
-        if t is None:
-            return
-        yellow = QColor(255, 210, 60)
-        ax, ay = vt.to_screen(*t["a"])
-        bx, by = vt.to_screen(*t["b"])
-        start = t["start"]
-        font = self.font_label
-        cone = self._track_cone()
-        if cone is not None:
-            stormcone.paint(painter, vt.to_screen, cone, start, feeds.local_hm, self._halo_text, font,
-                            edge=yellow)
-        for name, mins, x, y in t["etas"]:
-            sx, sy = vt.to_screen(x, y)
-            painter.setPen(QPen(yellow, 1.8))
-            painter.setBrush(Qt.NoBrush)
-            painter.drawEllipse(QPointF(sx, sy), 5.5, 5.5)
-            self._halo_text(painter, sx - 14, sy + 17, feeds.local_hm(start + timedelta(minutes=mins)).split(" ")[0],
-                            yellow, font)
-        painter.setPen(QPen(QColor(0, 0, 0), 1.5))
-        painter.setBrush(QColor(255, 255, 255))
-        painter.drawEllipse(QPointF(ax, ay), 6, 6)
-        painter.setBrush(yellow)
-        painter.drawEllipse(QPointF(bx, by), 5, 5)
-
-    # ---------------------------------------------------------------- the pen
-    def _pen_commit(self):
-        pts, self._pen_live = self._pen_live, None
-        if not pts:
-            return
-        if len(pts) == 1:                                   # a click: a dot
-            pts = pts + [(pts[0][0] + 0.01, pts[0][1])]
-        xs = np.array([p[0] for p in pts])
-        ys = np.array([p[1] for p in pts])
-        lat, lon = aeqd_inverse(xs, ys, self.lat0, self.lon0)
-        self.pen_strokes.append({"c": self.pen_color, "w": float(self.pen_width),
-                                 "p": [[round(float(a), 5), round(float(b), 5)] for a, b in zip(lat, lon)]})
-        self.penChanged.emit()
-        self.update()
-
-    def pen_undo(self) -> bool:
-        if not self.pen_strokes:
-            return False
-        self.pen_strokes.pop()
-        self.penChanged.emit()
-        self.update()
-        return True
-
-    def pen_clear(self):
-        if self.pen_strokes:
-            self.pen_strokes = []
-            self.penChanged.emit()
-            self.update()
-
-    def _pen_points(self, st):
-        key = (id(st), self.lat0, self.lon0)
-        km = self._pen_km.get(key)
-        if km is None:
-            if len(self._pen_km) > 4000:
-                self._pen_km.clear()
-            p = np.asarray(st["p"], np.float64)
-            x, y = aeqd_forward(p[:, 0], p[:, 1], self.lat0, self.lon0)
-            km = self._pen_km[key] = list(zip(x.tolist(), y.tolist()))
-        return km
-
-    def _pen_path(self, vt, pts):
-        path = QPainterPath()
-        sp = [vt.to_screen(x, y) for x, y in pts]
-        path.moveTo(*sp[0])
-        for k in range(1, len(sp)):
-            x, y = sp[k]
-            if k + 1 < len(sp):                          # smoothed through the midpoints
-                nx, ny = sp[k + 1]
-                path.quadTo(QPointF(x, y), QPointF((x + nx) / 2, (y + ny) / 2))
-            else:
-                path.lineTo(x, y)
-        return path
-
-    def _paint_pen(self, painter, vt):
-        if not self.pen_strokes and not self._pen_live:
-            return
-        painter.setBrush(Qt.NoBrush)
-        items = [(self._pen_points(st), QColor(st.get("c", "#ffd400")), float(st.get("w", 3.5)))
-                 for st in self.pen_strokes if len(st.get("p") or ()) >= 2]
-        if self._pen_live:
-            live = self._pen_live if len(self._pen_live) > 1 else self._pen_live * 2
-            items.append((live, QColor(self.pen_color), float(self.pen_width)))
-        for pts, col, w in items:
-            path = self._pen_path(vt, pts)
-            painter.setPen(QPen(QColor(0, 0, 0, 150), w + 2.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            painter.drawPath(path)
-            painter.setPen(QPen(col, w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            painter.drawPath(path)
-
-    def _paint_live_tools(self, painter, vt):
-        self._paint_pen(painter, vt)
-        self._paint_track(painter, vt)
-        if self._line is not None:
-            tool, x0, y0, x1, y1 = self._line
-            self._draw_line(painter, vt, tool, x0, y0, x1, y1, QColor(255, 255, 255))
-        if self._boxdrag is not None:
-            self._draw_box(painter, vt, self._boxdrag, True)
-
     def _paint_cursor(self, painter, p, vt):
         if self.cursor_world is None:
             return
@@ -1308,128 +1059,6 @@ class RadarView(QOpenGLWindow):
             img = self._badge(p.readout, self.font_header, fm.horizontalAdvance(p.readout) + 12, fm.height() + 4, 3,
                               Qt.AlignCenter)
             painter.drawImage(QPointF(round(p.rect.left() + 6), round(y)), img)
-
-    def _header_width(self, p):
-        fm = QFontMetricsF(self.font_header)
-        return min(fm.horizontalAdvance(p.header or p.product) + 14, p.rect.width() - 8)
-
-    def _badge(self, text, font, w, h, radius, align, pad=7):
-        """A rounded label (map panel title, readout, message) drawn once into an image and reused. (Text drawn
-        straight onto the OpenGL surface can come out with jumbled letters on some drivers when the desktop is
-        scaled; an image always looks right.)"""
-        dpr = self.devicePixelRatioF()
-        key = ("badge", text, font.key(), int(w), int(h), radius, int(align), dpr,
-               self.colors["label_bg"].rgba(), self.colors["label_text"].rgba())
-        cache = self._legend_cache
-        img = cache.get(key)
-        if img is not None:
-            return img
-        if len(cache) > 400:
-            for k in [k for k in cache if isinstance(k, tuple) and k and k[0] == "badge"]:
-                del cache[k]
-        W, H = max(1, int(round(w))), max(1, int(round(h)))
-        img = QImage(max(1, int(W * dpr)), max(1, int(H * dpr)), QImage.Format_ARGB32_Premultiplied)
-        img.setDevicePixelRatio(dpr)
-        img.fill(0)
-        qp = QPainter(img)
-        qp.setRenderHint(QPainter.Antialiasing, True)
-        qp.setRenderHint(QPainter.TextAntialiasing, True)
-        qp.setPen(Qt.NoPen)
-        qp.setBrush(self.colors["label_bg"])
-        qp.drawRoundedRect(QRectF(0, 0, W, H), radius, radius)
-        qp.setPen(self.colors["label_text"])
-        qp.setFont(font)
-        fm = QFontMetricsF(font)
-        if align & Qt.AlignLeft:
-            r = QRectF(pad, 0, W - pad - 4, H)
-        else:
-            r = QRectF(0, 0, W, H)
-        qp.drawText(r, align | Qt.AlignVCenter, fm.elidedText(text, Qt.ElideRight, r.width()))
-        qp.end()
-        cache[key] = img
-        return img
-
-    def _paint_header(self, painter, p):
-        fm = QFontMetricsF(self.font_header)
-        text = p.header or p.product
-        img = self._badge(text, self.font_header, self._header_width(p), fm.height() + 7, 6, Qt.AlignLeft)
-        painter.drawImage(QPointF(round(p.rect.left() + 6), round(p.rect.top() + 6)), img)
-        if p.message:
-            fm2 = QFontMetricsF(self.font_label)
-            mw = fm2.horizontalAdvance(p.message) + 20
-            img = self._badge(p.message, self.font_label, mw, 28, 5, Qt.AlignCenter)
-            painter.drawImage(QPointF(round(p.rect.center().x() - mw / 2), round(p.rect.center().y() - 14)), img)
-
-    def _legend_image(self, ct, width):
-        """The whole colour bar (background, gradient, ticks, units) as one cached image."""
-        dpr = self.devicePixelRatioF()
-        key = (id(ct), int(width), dpr)
-        hit = self._legend_cache.get(key)
-        if hit is not None and hit[0] is ct:
-            return hit[1]
-        W, H = int(width), LEGEND_H
-        img = QImage(max(1, int(W * dpr)), max(1, int(H * dpr)), QImage.Format_ARGB32_Premultiplied)
-        img.setDevicePixelRatio(dpr)
-        img.fill(0)
-        qp = QPainter(img)
-        qp.setRenderHint(QPainter.Antialiasing, True)
-        qp.setRenderHint(QPainter.TextAntialiasing, True)
-        qp.setPen(Qt.NoPen)
-        qp.setBrush(self.colors["label_bg"])
-        qp.drawRoundedRect(QRectF(0, 0, W, H), 4, 4)
-        text = self.colors["label_text"]
-        qp.setFont(self.font_small)
-        fm = QFontMetricsF(self.font_small)
-        units = (ct.units or "").strip()
-        uw = fm.horizontalAdvance(units) + 8 if units else 0
-        bx0, bx1, by, bh = 10.0, W - 10.0 - uw, 5.0, 11.0
-        bw = bx1 - bx0
-        if units:
-            qp.setPen(text)
-            qp.drawText(QRectF(bx1 + 4, by - 2, uw, bh + 4), Qt.AlignLeft | Qt.AlignVCenter, units)
-        stops = ct.legend_stops(10)
-        if ct.labels:
-            n = max(1, len(stops))
-            cw = bw / n
-            for i, (_v, rgba, label) in enumerate(stops):
-                qp.setPen(Qt.NoPen)
-                qp.setBrush(QColor(*rgba))
-                qp.drawRect(QRectF(bx0 + i * cw, by, cw - 1, bh))
-                qp.setPen(text)
-                qp.drawText(QRectF(bx0 + i * cw, by + bh + 1, cw, 13), Qt.AlignCenter,
-                            fm.elidedText((label or "").split(" ")[0], Qt.ElideRight, cw))
-        elif bw > 20:
-            lo, hi = ct.vmin, ct.vmax
-            n = max(20, int(bw))
-            vals = lo + (np.arange(n) + 0.5) / n * (hi - lo)
-            cols = np.ascontiguousarray(ct.color_at(vals)[None, :, :])
-            strip = QImage(cols.data, n, 1, 4 * n, QImage.Format_RGBA8888).copy()
-            qp.drawImage(QRectF(bx0, by, bw, bh), strip)
-            qp.setPen(text)
-            dec = ct.decimals if ct.decimals is not None else (0 if (hi - lo) > 20 else 1 if (hi - lo) > 2 else 2)
-            last_x = -1e9
-            for v, _rgba, _l in stops:
-                if v < lo or v > hi:
-                    continue
-                tx = bx0 + (v - lo) / (hi - lo) * bw
-                if tx - last_x < 28:
-                    continue
-                last_x = tx
-                qp.drawLine(QPointF(tx, by + bh), QPointF(tx, by + bh + 3))
-                qp.drawText(QRectF(tx - 20, by + bh + 2, 40, 12), Qt.AlignCenter, f"{v:.{dec}f}")
-        qp.end()
-        if len(self._legend_cache) > 64:
-            self._legend_cache.clear()
-        self._legend_cache[key] = (ct, img)
-        return img
-
-    def _paint_legend(self, painter, p):
-        r = p.rect
-        width = r.width() - 12
-        if width < 100:
-            return
-        img = self._legend_image(p.palette, width)
-        painter.drawImage(QPointF(round(r.left() + 6), round(r.bottom() - LEGEND_H - 5)), img)
 
     # ------------------------------------------------------------------ interaction
     def mousePressEvent(self, ev):
@@ -1553,91 +1182,6 @@ class RadarView(QOpenGLWindow):
                 if txt:
                     break
         self._set_hover(txt, pos)
-
-    def _set_hover(self, text, pos):
-        """Show [text] by the mouse once it has rested on it (straight away when moving from one thing
-        to another while a box is showing); None hides it."""
-        if not text:
-            self._hover_timer.stop()
-            self._hover_pending = None
-            if self._hover_box is not None:
-                self._hover_box = None
-                self.update_cursor()
-            return
-        if self._hover_box is not None:
-            self._hover_box = (text, pos)            # follows the mouse (and switches text at once)
-            return
-        if self._hover_pending is None or self._hover_pending[0] != text:
-            self._hover_timer.start()                # something new: wait for the mouse to rest on it
-        self._hover_pending = (text, pos)
-
-    def _show_hover_box(self):
-        if self._hover_pending is not None:
-            self._hover_box, self._hover_pending = self._hover_pending, None
-            self.update_cursor()
-
-    def hide_hover(self):
-        self._set_hover(None, None)
-
-    def _hover_document(self, text):
-        col = self.colors["label_text"].name()
-        key = (text, col, self.font_label.key())
-        if self._hover_doc is not None and self._hover_doc[0] == key:
-            return self._hover_doc[1]
-        import html as _html
-        lines = text.split("\n")
-        if len(lines) > 18:
-            lines = lines[:17] + ["…"]
-        body = f"<b>{_html.escape(lines[0])}</b>" + "".join("<br>" + _html.escape(l) for l in lines[1:])
-        doc = QTextDocument()
-        doc.setDocumentMargin(0)
-        doc.setDefaultFont(self.font_label)
-        doc.setHtml(f"<div style='color:{col}'>{body}</div>")
-        doc.setTextWidth(-1)
-        if doc.idealWidth() > HOVER_MAX_W:
-            doc.setTextWidth(HOVER_MAX_W)
-        self._hover_doc = (key, doc)
-        return doc
-
-    def _hover_image(self, text):
-        """The hover box drawn once into an image with the raster engine. Rich text drawn straight onto the
-        OpenGL surface comes out smeared on some Windows drivers; an image draws the same everywhere."""
-        dpr = self.devicePixelRatioF()
-        key = (text, dpr, self.colors["label_bg"].rgba(), self.colors["panel_border"].rgba())
-        cached = getattr(self, "_hover_img", None)
-        if cached is not None and cached[0] == key:
-            return cached[1]
-        doc = self._hover_document(text)
-        w = min(doc.idealWidth(), HOVER_MAX_W) + 16
-        h = doc.size().height() + 12
-        img = QImage(max(1, int(round(w * dpr))) + 1, max(1, int(round(h * dpr))) + 1,
-                     QImage.Format_ARGB32_Premultiplied)
-        img.setDevicePixelRatio(dpr)
-        img.fill(Qt.transparent)
-        bg = QColor(self.colors["label_bg"])
-        bg.setAlpha(max(bg.alpha(), 228))
-        p = QPainter(img)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setRenderHint(QPainter.TextAntialiasing)
-        p.setPen(QPen(self.colors["panel_border"], 1))
-        p.setBrush(bg)
-        p.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), 5, 5)
-        p.translate(8, 6)
-        doc.drawContents(p)
-        p.end()
-        self._hover_img = (key, img)
-        return img
-
-    def _paint_hover_box(self, painter):
-        text, pos = self._hover_box
-        img = self._hover_image(text)
-        dpr = img.devicePixelRatio() or 1.0
-        w, h = img.width() / dpr, img.height() / dpr
-        W, H = self.width(), self.height()
-        x = pos.x() + 16 if pos.x() + 16 + w <= W - 2 else pos.x() - 12 - w
-        y = pos.y() + 20 if pos.y() + 20 + h <= H - 2 else pos.y() - 10 - h
-        x, y = max(2.0, min(x, W - w - 2)), max(2.0, min(y, H - h - 2))
-        painter.drawImage(QPointF(round(x), round(y)), img)
 
     def mouseReleaseEvent(self, ev):
         if self._pen_live is not None:

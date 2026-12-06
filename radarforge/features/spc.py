@@ -14,7 +14,7 @@ from ..data.aws import friendly_error
 from ..products.geometry import aeqd_forward
 from ..render.fonts import ui_font
 from . import feeds
-from .warnings import _inside, draw_line, near_edge
+from .warning_shapes import _inside, draw_line, near_edge
 
 UA = {"User-Agent": "RadarForge (NEXRAD viewer; github.com/LibexiL/RadarForge)", "Accept": "application/geo+json"}
 

@@ -132,6 +132,8 @@ def fetch_image(sat, channel, sector="conus"):
     valid = None
     try:
         valid = datetime.fromisoformat(str(meta.get("valid")).replace("Z", "+00:00"))
+        if valid.tzinfo is None:
+            valid = valid.replace(tzinfo=timezone.utc)
     except ValueError:
         valid = None
     return im, wld, meta, valid

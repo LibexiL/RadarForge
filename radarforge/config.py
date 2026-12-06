@@ -72,6 +72,8 @@ DEFAULTS = {
     "pen_color": "#ffd400",        # the pen: colour and width of new drawings
     "pen_width": 3.5,
     "pen_strokes": [],             # drawings on the map: {"c": colour, "w": width, "p": [[lat, lon], ...]}
+    "followed_chasers": [],        # Spotter Network names of the chasers you follow (Chasers panel)
+    "chaser_keep_centred": "",     # a followed chaser the map stays centred on ("" none)
     "spc_outlook_day": 1,          # SPC convective outlook shown: day 1, 2 or 3
     "spc_outlook_product": "cat",  # cat, tornado, wind, hail (days 1-2) or any (day 3)
     "satellite_channel": "ir",     # ir | vis | wv (GOES via IEM, live)
@@ -148,6 +150,64 @@ DEFAULTS = {
 
 
 _SAVE_LOCK = threading.Lock()
+_BAD = object()
+_SAME = object()
+
+
+# what the entries of list settings must be (others: the type of the default's first entry)
+_LIST_ITEMS = {
+    "placefiles": lambda x: isinstance(x, dict) and isinstance(x.get("url"), str),
+    "polling_servers": lambda x: isinstance(x, dict) and isinstance(x.get("url"), str),
+    "pen_strokes": lambda x: isinstance(x, dict) and isinstance(x.get("p"), list),
+    "favorite_sites": lambda x: isinstance(x, str),
+    "followed_chasers": lambda x: isinstance(x, str),
+    "hints_seen": lambda x: isinstance(x, str),
+}
+
+
+def _list_items(key, dflt, v: list) -> list:
+    """A list setting without the entries that aren't what it holds (a damaged entry is dropped, not fatal)."""
+    ok = _LIST_ITEMS.get(key)
+    if ok is None and isinstance(dflt, list) and dflt:
+        t = (int, float) if isinstance(dflt[0], (int, float)) and not isinstance(dflt[0], bool) else type(dflt[0])
+        ok = (lambda x: isinstance(x, t) and not isinstance(x, bool)) if t == (int, float) else \
+             (lambda x: isinstance(x, t))
+    return [x for x in v if ok(x)] if ok is not None else v
+
+
+def _coerce(dflt, v):
+    """A stored setting in the type of its default (a hand-edited or damaged settings file shouldn't crash the
+    app): numbers stay numbers (numeric text is converted), switches take true / false / yes / no / on / off /
+    1 / 0, text, lists and tables must be text, lists and tables. _BAD: unusable, the default stays."""
+    import math
+    if dflt is None:
+        return _SAME                                  # (optional values: anything goes)
+    if isinstance(dflt, bool):
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, (int, float)) and math.isfinite(v):
+            return bool(v)
+        if isinstance(v, str) and v.strip().lower() in ("true", "yes", "on", "1", "false", "no", "off", "0"):
+            return v.strip().lower() in ("true", "yes", "on", "1")
+        return _BAD
+    if isinstance(dflt, (int, float)):
+        if isinstance(v, bool) or v is None:
+            return _BAD
+        if isinstance(v, (int, float)):
+            return v if math.isfinite(v) else _BAD
+        if isinstance(v, str):
+            try:
+                f = float(v)
+            except ValueError:
+                return _BAD
+            if not math.isfinite(f):
+                return _BAD
+            return int(f) if isinstance(dflt, int) and f.is_integer() else f
+        return _BAD
+    for t in (str, list, dict):
+        if isinstance(dflt, t):
+            return v if isinstance(v, t) else _BAD
+    return _SAME
 
 class Settings:
     def __init__(self, path: Path | None = None):
@@ -161,12 +221,27 @@ class Settings:
         try:
             with open(self.path, encoding="utf-8") as fh:
                 user = json.load(fh)
-            user_version = int(user.get("settings_version") or 1)
+            if not isinstance(user, dict):
+                raise ValueError("not a settings object")
+            try:
+                user_version = int(user.get("settings_version") or 1)
+            except (TypeError, ValueError):
+                user_version = 1
             for k, v in user.items():
+                dflt = DEFAULTS.get(k)
                 if isinstance(v, dict) and isinstance(self.data.get(k), dict):
-                    self.data[k].update(v)
+                    sub = dflt if isinstance(dflt, dict) else {}
+                    for k2, v2 in v.items():
+                        c = _coerce(sub.get(k2), v2)
+                        if c is not _BAD:
+                            self.data[k][k2] = v2 if c is _SAME else c
                 else:
-                    self.data[k] = v
+                    c = _coerce(dflt, v)
+                    if c is not _BAD:              # (a value that can't be used keeps the default)
+                        c = v if c is _SAME else c
+                        if isinstance(c, list):
+                            c = _list_items(k, dflt, c)
+                        self.data[k] = c
         except FileNotFoundError:
             self.fresh = True                            # a new install: the Getting started page opens once
             self.data["show_welcome"] = True

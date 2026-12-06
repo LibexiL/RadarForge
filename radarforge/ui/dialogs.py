@@ -1,9 +1,10 @@
 """Dialogs: site picker, archive browser, placefile manager, storm motion."""
 from __future__ import annotations
 
+import threading
 from datetime import datetime, timezone
 
-from PySide6.QtCore import QDate, QObject, Qt, QThread, Signal
+from PySide6.QtCore import QDate, QObject, Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDateEdit, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
@@ -99,17 +100,7 @@ class SiteDialog(QDialog):
 
 # --------------------------------------------------------------------------- #
 class _Lister(QObject):
-    done = Signal(object)
-
-    def __init__(self, site, day):
-        super().__init__()
-        self.site, self.day = site, day
-
-    def run(self):
-        try:
-            self.done.emit(aws.list_level2(self.site, self.day))
-        except Exception as exc:
-            self.done.emit(exc)
+    done = Signal(int, object)          # request number, files or the exception
 
 
 class ArchiveDialog(QDialog):
@@ -154,22 +145,35 @@ class ArchiveDialog(QDialog):
         lay.addWidget(bb)
         self.list_btn.clicked.connect(self.refresh)
         self.files = []
-        self._thread = None
+        self._req = 0
+        self._lister = _Lister(self)
+        self._lister.done.connect(self._listed)
 
     def refresh(self):
         d = self.date.date()
         day = datetime(d.year(), d.month(), d.day(), tzinfo=timezone.utc).date()
         self.list.clear()
         self.list.addItem("Listing…")
-        self._thread = QThread(self)
-        self._worker = _Lister(self.site.text().strip().upper(), day)
-        self._worker.moveToThread(self._thread)
-        self._thread.started.connect(self._worker.run)
-        self._worker.done.connect(self._listed)
-        self._worker.done.connect(self._thread.quit)
-        self._thread.start()
+        # a plain thread, answering with its request number: a slower earlier listing (another radar or day)
+        # can't replace a newer one, and closing the dialog mid-listing is safe (a QThread parented to the
+        # dialog was destroyed while still running)
+        self._req += 1
+        req, site, relay = self._req, self.site.text().strip().upper(), self._lister
 
-    def _listed(self, res):
+        def work():
+            try:
+                res = aws.list_level2(site, day)
+            except Exception as exc:
+                res = exc
+            try:
+                relay.done.emit(req, res)
+            except RuntimeError:
+                pass                                   # the dialog is gone
+        threading.Thread(target=work, name="rf-archive-list", daemon=True).start()
+
+    def _listed(self, req, res):
+        if req != self._req:
+            return                                     # an older listing
         self.list.clear()
         if isinstance(res, Exception):
             self.list.addItem(f"Error: {res}")

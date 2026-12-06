@@ -690,8 +690,6 @@ class MenusMixin:
         self._act(tl, "Higher tilt", lambda: self.step_tilt(1), None)
         self._act(tl, "Lower tilt", lambda: self.step_tilt(-1), None)
         self._act(tl, "Lowest tilt", lambda: self.set_tilt_elev(0.0), None)
-        self._act(m, "Storm motion…", self.edit_storm_motion, None, icon="motion",
-                  tip="The storm motion used for storm-relative velocity and the track tool")
 
     def _menu_layers(self, m):
         """Grouped like the side panels: presets, the three weather panels (Severe, Winter, Tropical), then the
@@ -736,6 +734,8 @@ class MenusMixin:
                                        bool(self.settings["chasers_active_only"]), self._set_chasers_active)
         self.chaser_names_act = self._act(rp, "Chaser names (zoomed in)", self._toggle_chaser_names, None,
                                           checkable=True, checked=bool(self.settings["chaser_names"]))
+        self._act(rp, "Chasers I follow…", lambda: self.show_panel("chasers"), None, icon="target",
+                  tip="The storm chasers you follow: where they are, go to them, keep the map on one")
         spc = self._submenu(sev, "Storm Prediction Center", "flag")
         self._overlay_act(spc, "spc_outlook", "Convective outlook")
         self._overlay_act(spc, "spc_mcd", "Mesoscale discussions")
@@ -750,6 +750,8 @@ class MenusMixin:
         self._act(sev, "Severe panel", lambda: self.show_panel("severe"), None)
         win = self._submenu(m, "Winter", "snow")
         self._menu_winter(win)
+        # (it was alone in a "Radar overlays" submenu: the rain / snow line aloft, so here)
+        self._overlay_act(win, "melting_layer", "Melting layer (Level III N0M)")
         win.addSeparator()
         self._act(win, "Winter model maps (type, snow, ice, temperature)",
                   lambda: self.open_model_set(["ptype", "snow10", "frzr", "t2m"]), None, icon="models")
@@ -766,8 +768,6 @@ class MenusMixin:
         self._overlay_act(w, "watches", "Tornado && severe thunderstorm watches")
         w.addSeparator()
         self._act(w, "Refresh warnings now", lambda: self.warnings.refresh(force=True), None, icon="refresh")
-        ro = self._submenu(m, "Radar overlays", "radar")
-        self._overlay_act(ro, "melting_layer", "Melting layer (Level III N0M)")
         sat = self._submenu(m, "Satellite, MRMS && observations", "satellite")
         self._menu_data_layers(sat)
         mp = self._submenu(m, "Map", "layers")
@@ -821,7 +821,11 @@ class MenusMixin:
         self._header(m, "Mouse tools")
         for a in self.tool_group.actions():
             m.addAction(a)
+        self._act(m, "Undo last drawing  (Ctrl+Z)", self._pen_undo, None)
+        self._act(m, "Clear all drawings", self.view.pen_clear, None)
         self._header(m, "Storm analysis")
+        self._act(m, "Storm motion…", self.edit_storm_motion, None, icon="motion",
+                  tip="The storm motion used for storm-relative velocity and the track tool")
         self._menu_storm_tools(m)
         self._act(m, "Storm cell table", lambda: self.show_panel("cells"), None)
         self._act(m, "Level III storm table (text)", self.show_storm_table, None)

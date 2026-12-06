@@ -1,4 +1,7 @@
-"""Storm chasers: live Spotter Network positions (free for non-commercial use)."""
+"""Storm chasers: live Spotter Network positions (free for non-commercial use), and the chasers you follow.
+
+Followed chasers (settings "followed_chasers", by their Spotter Network name) get a gold ring and their name at any
+zoom, and show even with the chaser layer off: following someone is enough to see them."""
 from __future__ import annotations
 
 import math
@@ -46,8 +49,36 @@ class ChasersOverlay(QObject):
         self._timer.timeout.connect(self.refresh)
         self._timer.start(60_000)         # the feed refreshes every minute
 
-    def enabled(self):
+    def layer_on(self):
         return bool(self.settings["overlays"].get("chasers", False))
+
+    def followed(self) -> list:
+        return [n for n in (self.settings["followed_chasers"] or []) if isinstance(n, str)]
+
+    def is_followed(self, name) -> bool:
+        return name in self.followed()
+
+    def enabled(self):
+        """Fetching: the chaser layer is on, or someone is followed."""
+        return self.layer_on() or bool(self.followed())
+
+    def follow(self, name, on=True):
+        names = self.followed()
+        if on and name not in names:
+            names.append(name)
+        elif not on and name in names:
+            names.remove(name)
+        else:
+            return
+        self.settings["followed_chasers"] = names
+        self.settings.save()
+        self.changed.emit()
+        if on:
+            self.refresh(force=True)
+
+    def find(self, name):
+        """The newest position of a chaser in the feed (None: not reporting now)."""
+        return next((c for c in self.chasers if c["name"] == name), None)
 
     def refresh(self, force=False):
         if self._busy or not self.enabled() or not self.is_live():
@@ -55,15 +86,34 @@ class ChasersOverlay(QObject):
         if not force and time.time() - self.updated < 50:
             return
         self._busy = True
-        url = feeds.SN_POSITIONS_ACTIVE if self.settings["chasers_active_only"] else feeds.SN_POSITIONS_ALL
+        # followed chasers may not be among the "active reporters": then the whole list, and the active list too
+        # when only active reporters are wanted on the map
+        active_only = bool(self.settings["chasers_active_only"])
+        urls = [feeds.SN_POSITIONS_ALL] if self.followed() or not active_only else []
+        if active_only and self.layer_on():
+            urls.append(feeds.SN_POSITIONS_ACTIVE)
 
         def work():
             try:
-                r = requests.get(url, headers=UA, timeout=20)
-                r.raise_for_status()
-                self.chasers = feeds.parse_chasers(r.text)
+                got = {}
+                for url in urls:
+                    r = requests.get(url, headers=UA, timeout=20)
+                    r.raise_for_status()
+                    got[url] = feeds.parse_chasers(r.text)
+                if active_only and feeds.SN_POSITIONS_ACTIVE in got:
+                    active = {c["name"] for c in got[feeds.SN_POSITIONS_ACTIVE]}
+                    pool = got.get(feeds.SN_POSITIONS_ALL, got[feeds.SN_POSITIONS_ACTIVE])
+                    for c in pool:
+                        c["active"] = c["name"] in active
+                    if feeds.SN_POSITIONS_ALL not in got:
+                        pool = got[feeds.SN_POSITIONS_ACTIVE]
+                else:
+                    pool = got.get(feeds.SN_POSITIONS_ALL) or got.get(feeds.SN_POSITIONS_ACTIVE) or []
+                    for c in pool:
+                        c["active"] = True
+                self.chasers = pool
                 self.updated = time.time()
-                self.status.emit(f"Storm chasers: {len(self.chasers)}")
+                self.status.emit(f"Storm chasers: {sum(1 for c in pool if c.get('active', True))}")
             except Exception as exc:
                 self.status.emit(f"Storm chasers unavailable – {friendly_error(exc)}")
             finally:
@@ -73,6 +123,12 @@ class ChasersOverlay(QObject):
 
     def _visible(self):
         return self.enabled() and self.is_live()
+
+    def _shown(self, c, follow) -> bool:
+        """On the map: followed chasers always; the rest when the layer is on (active reporters only, if set)."""
+        if c["name"] in follow:
+            return True
+        return self.layer_on() and c.get("active", True)
 
     def _xy(self, c, view):
         if c.get("_p") != (view.lat0, view.lon0):
@@ -89,11 +145,23 @@ class ChasersOverlay(QObject):
         small = vt.km_across > 1600
         names = bool(self.settings["chaser_names"]) and vt.km_across < 600
         font = ui_font(8, True)
-        for c in list(self.chasers):
+        follow = set(self.followed())
+        gold = QColor(255, 206, 64)
+        # followed chasers last, so they're on top
+        for c in sorted(list(self.chasers), key=lambda c: c["name"] in follow):
+            if not self._shown(c, follow):
+                continue
             x, y = self._xy(c, view)
             if not (x0 <= x <= x1 and y0 <= y <= y1):
                 continue
             sx, sy = vt.to_screen(x, y)
+            mine = c["name"] in follow
+            if mine:
+                painter.setPen(QPen(QColor(0, 0, 0, 200), 4.2))
+                painter.setBrush(Qt.NoBrush)
+                painter.drawEllipse(QPointF(sx, sy), 13, 13)
+                painter.setPen(QPen(gold, 2.4))
+                painter.drawEllipse(QPointF(sx, sy), 13, 13)
             col = QColor(*chaser_color(c["time"], now))
             h = c["heading"]
             painter.setPen(QPen(QColor(0, 0, 0), 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
@@ -108,7 +176,9 @@ class ChasersOverlay(QObject):
             else:
                 r = 3.0 if small else 5.0
                 painter.drawEllipse(QPointF(sx, sy), r, r)
-            if names:
+            if mine:
+                view._halo_text(painter, sx + 16, sy + 4, c["name"], gold, font)
+            elif names:
                 view._halo_text(painter, sx + 11, sy + 4, c["label"], QColor(232, 238, 245), font)
 
     def chaser_at(self, x, y, tol):
@@ -116,8 +186,9 @@ class ChasersOverlay(QObject):
         if not self._visible():
             return None
         best, bd = None, tol * 1.3
+        follow = set(self.followed())
         for c in list(self.chasers):
-            if "xy" not in c:
+            if "xy" not in c or not self._shown(c, follow):
                 continue
             d = math.hypot(c["xy"][0] - x, c["xy"][1] - y)
             if d < bd:
@@ -135,7 +206,9 @@ class ChasersOverlay(QObject):
         if best is None:
             return None
         now = datetime.now(timezone.utc)
-        lines = [f"Storm chaser: {best['name']}", self.motion_text(best, now)]
+        lines = [f"Storm chaser: {best['name']}" + ("  ★ following" if self.is_followed(best["name"]) else ""),
+                 self.motion_text(best, now)]
         lines += [f"{k}: {v}" for k, v in best["info"]]
-        lines.append("Spotter Network · click for details")
+        lines.append("Spotter Network · click for details" +
+                     ("" if self.is_followed(best["name"]) else " and to follow them"))
         return "\n".join(lines)

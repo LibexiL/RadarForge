@@ -118,7 +118,10 @@ _HEX = re.compile(r"^#?([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$")
 
 def parse_color(text: str):
     """'#rrggbb' / '#rrggbbaa' -> (r, g, b, a)."""
-    m = _HEX.match(str(text).strip())
+    t = str(text).strip() if text is not None else ""
+    if len(t.lstrip("#")) in (3, 4) and all(ch in "0123456789abcdefABCDEF" for ch in t.lstrip("#")):
+        t = "#" + "".join(ch * 2 for ch in t.lstrip("#"))           # #fff -> #ffffff
+    m = _HEX.match(t)
     if not m:
         raise ValueError(f"not a colour: {text!r}")
     rgb = m.group(1)

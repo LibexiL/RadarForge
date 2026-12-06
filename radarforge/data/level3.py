@@ -178,7 +178,11 @@ def read_level3(data: bytes | str, awips_hint: str = "", site_hint: str = "") ->
         with open(data, "rb") as fh:
             data = fh.read()
     f = Level3File(io.BytesIO(data))
-    code = int(f.prod_desc.prod_code)
+    pd = getattr(f, "prod_desc", None)
+    if pd is None or getattr(pd, "prod_code", None) is None:
+        # a text message (radar status, free text): nothing to put on the map
+        raise ValueError("a text message from the radar, not a map product")
+    code = int(pd.prod_code)
     md = f.metadata
     awips = awips_hint or ""
     if not awips:

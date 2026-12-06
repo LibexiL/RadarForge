@@ -265,8 +265,8 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
 
     # ================================================================== UI build
     # ================================================================== side panel / workspace
-    SIDE_PANELS = ("quick", "severe", "winter", "tropical", "products", "models", "warnings", "cells", "inspector",
-                   "placefiles")
+    SIDE_PANELS = ("quick", "severe", "winter", "tropical", "products", "models", "warnings", "cells", "chasers",
+                   "inspector", "placefiles")
 
     def _build_panels(self):
         ws = self.ws
@@ -283,6 +283,8 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self.tropical_panel = TropicalPanel(self)
         self.severe_panel = SeverePanel(self)
         self.winter_panel = WinterPanel(self)
+        from .chasers_panel import ChasersPanel
+        self.chasers_panel = ChasersPanel(self)
         from .drawer import Drawer
         self.drawer = Drawer([
             ("radar", "Radar", "radar", "What each panel shows: products, tilts and colour tables",
@@ -295,8 +297,9 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
                                                            ("tropical", "Tropical", self.tropical_panel)]),
             ("alerts", "Alerts", "warning", "Warnings and watches in force, and storm reports",
              [("warnings", "Alerts", self.warnings_panel)]),
-            ("storms", "Storms", "cell", "Storm cells: where they're heading, hail and rotation",
-             [("cells", "Storms", self.cells_panel)]),
+            ("storms", "Storms", "cell", "Storm cells: where they're heading, hail and rotation; the storm "
+                                         "chasers you follow",
+             [("cells", "Storms", self.cells_panel), ("chasers", "Chasers", self.chasers_panel)]),
             ("models", "Models", "models", "Forecast model maps (HRRR, NAM, RAP, GFS)",
              [("models", "Models", self.models_panel)]),
             ("more", "More", "info", "The value under the cursor, and placefiles",
@@ -881,8 +884,8 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self._wait = 0
         self.goto_frame(nxt)
         if nxt == n - 1:
-            self.play_timer.setInterval(int(1000 * (1.0 / float(self.settings["loop_fps"]) +
-                                                    float(self.settings["loop_dwell"]))))
+            self.play_timer.setInterval(int(1000 * (1.0 / max(0.5, float(self.settings["loop_fps"])) +
+                                                    max(0.0, float(self.settings["loop_dwell"])))))
         else:
             self.play_timer.setInterval(int(1000 / max(0.5, float(self.settings["loop_fps"]))))
 
