@@ -38,6 +38,8 @@ class PictureCache:
     OFF_S = 120.0                 # ... except a layer's newest, kept until the layer hasn't been drawn this long
     _all: "weakref.WeakSet" = weakref.WeakSet()
     _swept = 0.0
+    _seq = 0                      # stamps counted, to tell which picture is newest (Windows' clock ticks every
+                                  # 16 ms: two stamps often have the same time)
     MAX_STRETCH = 3.0             # zoomed further than this since it was drawn: drawn again at once
 
     def __init__(self, redraw):
@@ -67,6 +69,7 @@ class PictureCache:
         if e is not None and e["static"] == static:
             self._slots.move_to_end(slot)
             e["used"] = now
+            e["seq"] = PictureCache._next_seq()
             if abs(vt.scale - e["seen_scale"]) > 1e-9:
                 e["seen_scale"] = vt.scale
                 e["scale_changed"] = now
@@ -100,7 +103,7 @@ class PictureCache:
             p.end()
         self.renders += 1
         self._slots[slot] = {"static": static, "scale": vt.scale, "seen_scale": vt.scale, "cx": vt.cx, "cy": vt.cy,
-                             "img": img, "scale_changed": 0.0, "used": now}
+                             "img": img, "scale_changed": 0.0, "used": now, "seq": PictureCache._next_seq()}
         self._slots.move_to_end(slot)
         while len(self._slots) > self.SLOTS:
             self._slots.popitem(last=False)
@@ -115,11 +118,16 @@ class PictureCache:
         for pc in list(cls._all):
             if not pc._slots:
                 continue
-            newest = max(e.get("used", now) for e in pc._slots.values())
+            newest = max(e.get("seq", 0) for e in pc._slots.values())
             for k, e in list(pc._slots.items()):
                 idle = now - e.get("used", now)
-                if idle > cls.OFF_S or (idle > cls.IDLE_S and e.get("used", now) < newest):
+                if idle > cls.OFF_S or (idle > cls.IDLE_S and e.get("seq", 0) < newest):
                     pc._slots.pop(k, None)
+
+    @classmethod
+    def _next_seq(cls):
+        cls._seq += 1
+        return cls._seq
 
     def _settle_later(self):
         if self._settle_pending:
