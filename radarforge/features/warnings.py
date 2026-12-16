@@ -14,8 +14,9 @@ from PySide6.QtGui import QColor, QPen, QPolygonF
 from ..data.aws import friendly_error
 from ..products.geometry import aeqd_forward
 from ..render.fonts import ui_font
+from ..render.picture_cache import PictureCache
 from . import feeds
-from .warning_shapes import (_Grown, _inside, carry_geometry, draw_line, merged_outline, near_edge,
+from .warning_shapes import (_inside, carry_geometry, draw_line, merged_outline, near_edge,
                              outline_runs, qpath, snap)
 from .warning_styles import (AREA_EVENTS, BASE_CODE, CLASSIC_PRESET, default_line, EVENT_GROUP, FILTERS,
                              hex_rgb, LINE_KINDS, line_style, NWS_COLORS, nws_line, NWS_PRESET,
@@ -86,6 +87,10 @@ class WarningsOverlay(QObject):
         self.latest_time = None           # the newest scan of the loop
         self.center = (35.0, -97.0)
         self._span = None                 # (start, end) the loop covers
+        self._area_pic = PictureCache(self.changed.emit)      # the county-based alerts, drawn once
+        self._report_fail = None          # (what, when) the last storm report download that failed
+        self._hist_fail = None            # (span, when) the last warning history download that failed
+        self._rep_pic = PictureCache(self.changed.emit)       # the storm reports, drawn once
         self._hist_span = None            # (start, end) self.history covers
         self._hist_at = 0.0               # when it was fetched
         self._hist_busy = False
@@ -210,6 +215,11 @@ class WarningsOverlay(QObject):
                                                          else time.time() - self._hist_at < self.HISTORY_REFRESH_S)
         if covered and not force:
             return
+        failed = self._hist_fail
+        if not force and self.mode != "live" and failed is not None and failed[0] == (start, end) and \
+                time.time() - failed[1] < 60:
+            return                            # (failed a moment ago: not again for every scan of the loop)
+        start0, end0 = start, end
         if end - start > timedelta(hours=24):
             start = end - timedelta(hours=24)     # (a loop is never that long; don't ask for days of warnings)
         self._hist_busy = True
@@ -225,6 +235,7 @@ class WarningsOverlay(QObject):
                     self._hist_at = time.time()
                     self._ver += 1
             except Exception as exc:
+                self._hist_fail = ((start0, end0), time.time())
                 self.status.emit(f"Earlier warnings unavailable – {friendly_error(exc)} (the newest are shown)")
                 self._hist_at = time.time() - self.HISTORY_REFRESH_S + 60      # try again in a minute
             finally:
@@ -341,8 +352,15 @@ class WarningsOverlay(QObject):
                     else:
                         start, end = t - timedelta(hours=2), t + timedelta(minutes=30)
                     key = (mode, start.strftime("%Y%m%d%H"), hours)
-                    if key != self._report_key or mode == "live":
-                        reps = fetch_lsr(start, end)
+                    failed = self._report_fail
+                    if mode != "live" and failed is not None and failed[0] == key and time.time() - failed[1] < 60:
+                        pass                # (failed a moment ago: not again for every scan of the loop)
+                    elif key != self._report_key or mode == "live":
+                        try:
+                            reps = fetch_lsr(start, end)
+                        except Exception:
+                            self._report_fail = (key, time.time())
+                            raise
                         if mode == "live" and self.settings["spotter_reports"]:
                             try:
                                 reps += [r for r in fetch_sn_reports() if r["time"] is None or r["time"] >= start]
@@ -440,35 +458,46 @@ class WarningsOverlay(QObject):
                     painter.setPen(QPen(QColor(255, 255, 255), width + 1.5, Qt.DashLine))
                     painter.drawPolygon(poly)
         if ov.get("reports", False):
-            now = datetime.now(timezone.utc)
-            window = max(2, int(self.settings["report_hours"] or 3)) * 3600.0
-            f1, f2 = ui_font(8, True), ui_font(6, True)
-            # oldest first, so the newest end up on top
-            for r in sorted(self.visible_reports(), key=lambda r: r["time"] or now):
-                if "xy" not in r or r.get("_p") != (view.lat0, view.lon0):
-                    x, y = aeqd_forward(r["lat"], r["lon"], view.lat0, view.lon0)
-                    r["xy"] = (float(x), float(y))
-                    r["_p"] = (view.lat0, view.lon0)
-                if not (x0 <= r["xy"][0] <= x1 and y0 <= r["xy"][1] <= y1):
-                    continue
-                sx, sy = vt.to_screen(*r["xy"])
-                letter, rgb, _label, _g = feeds.REPORT_KINDS.get(r.get("kind", "other"), feeds.REPORT_KINDS["other"])
-                # live reports fade with age: full colour for the first hour, about half at the end of the window
-                alpha = 255
-                if self.mode == "live" and r["time"] is not None:
-                    age = (now - r["time"]).total_seconds()
-                    if age > 3600:
-                        alpha = int(255 * max(0.45, 1 - 0.55 * (age - 3600) / max(1.0, window - 3600)))
-                rad = 8 if len(letter) > 1 else 7
-                painter.setPen(QPen(QColor(0, 0, 0, alpha), 1))
-                painter.setBrush(QColor(*rgb, alpha))
-                painter.drawEllipse(QPointF(sx, sy), rad, rad)
-                painter.setFont(f2 if len(letter) > 1 else f1)
-                painter.setPen(QColor(0, 0, 0, alpha))
-                painter.drawText(int(sx - rad), int(sy - rad), 2 * rad, 2 * rad, Qt.AlignCenter, letter)
-                inches = feeds.snow_inches(r)
-                if inches is not None and vt.km_across < 900:
-                    view._halo_text(painter, sx + rad + 2, sy + 4, f"{inches:g}″", QColor(190, 215, 255), f1)
+            reps = self.visible_reports()
+            if reps:
+                # drawn once into a picture, reused until the reports or the frame's set of them change (and,
+                # live, once a minute: they fade with age)
+                now = datetime.now(timezone.utc)
+                live_min = int(now.timestamp() // 60) if self.mode == "live" else None
+                key = (hash(tuple(id(r) for r in reps)), len(reps), self.mode, live_min,
+                       int(self.settings["report_hours"] or 3), view.lat0, view.lon0)
+                self._rep_pic.paint(painter, vt, key, lambda p, big: self._draw_reports(p, big, view, reps, now))
+
+    def _draw_reports(self, painter, vt, view, reps, now):
+        x0, y0, x1, y1 = vt.world_bounds(pad=10)
+        window = max(2, int(self.settings["report_hours"] or 3)) * 3600.0
+        f1, f2 = ui_font(8, True), ui_font(6, True)
+        # oldest first, so the newest end up on top
+        for r in sorted(reps, key=lambda r: r["time"] or now):
+            if "xy" not in r or r.get("_p") != (view.lat0, view.lon0):
+                x, y = aeqd_forward(r["lat"], r["lon"], view.lat0, view.lon0)
+                r["xy"] = (float(x), float(y))
+                r["_p"] = (view.lat0, view.lon0)
+            if not (x0 <= r["xy"][0] <= x1 and y0 <= r["xy"][1] <= y1):
+                continue
+            sx, sy = vt.to_screen(*r["xy"])
+            letter, rgb, _label, _g = feeds.REPORT_KINDS.get(r.get("kind", "other"), feeds.REPORT_KINDS["other"])
+            # live reports fade with age: full colour for the first hour, about half at the end of the window
+            alpha = 255
+            if self.mode == "live" and r["time"] is not None:
+                age = (now - r["time"]).total_seconds()
+                if age > 3600:
+                    alpha = int(255 * max(0.45, 1 - 0.55 * (age - 3600) / max(1.0, window - 3600)))
+            rad = 8 if len(letter) > 1 else 7
+            painter.setPen(QPen(QColor(0, 0, 0, alpha), 1))
+            painter.setBrush(QColor(*rgb, alpha))
+            painter.drawEllipse(QPointF(sx, sy), rad, rad)
+            painter.setFont(f2 if len(letter) > 1 else f1)
+            painter.setPen(QColor(0, 0, 0, alpha))
+            painter.drawText(int(sx - rad), int(sy - rad), 2 * rad, 2 * rad, Qt.AlignCenter, letter)
+            inches = feeds.snow_inches(r)
+            if inches is not None and vt.km_across < 900:
+                view._halo_text(painter, sx + rad + 2, sy + 4, f"{inches:g}″", QColor(190, 215, 255), f1)
 
     def _area_geometry(self, view, a, scale):
         """(fill path, outline path) for a county-based alert at this zoom, cached on the alert: the outline
@@ -526,71 +555,20 @@ class WarningsOverlay(QObject):
             painter.drawPath(line_path)
         painter.restore()
 
-    AREA_MARGIN = 0.25                # the area picture reaches this far past each side of the view (panning)
-    AREA_SETTLE_S = 0.18              # zooming: the stretched picture is redrawn sharp once zooming pauses
-
     def _paint_area_layer(self, painter, vt, view, areas, sel, sel_key):
-        """All the county-based alerts as one picture, a little bigger than the view. A loop playing or the
-        map redrawing for any other reason just stamps it; panning slides it; zooming stretches it until
-        zooming pauses, then it's drawn again (a winter outbreak covers hundreds of counties)."""
-        from PySide6.QtCore import QRectF, QTimer
-        from PySide6.QtGui import QImage
-        from PySide6.QtGui import QPainter as _QP
-        r = vt.rect
-        dev = painter.device()
-        dpr = dev.devicePixelRatioF() if hasattr(dev, "devicePixelRatioF") else 1.0
+        """All the county-based alerts as one picture (see PictureCache): a loop playing just stamps it, panning
+        slides it, zooming stretches it until zooming pauses (a winter outbreak covers hundreds of counties)."""
         flashing = [a for a in areas if self.flashing(a) is not None]
         steady = [a for a in areas if a not in flashing]
-        caches = self.__dict__.setdefault("_area_caches", {})
-        slot = (round(r.x()), round(r.y()))
-        static = (round(r.width()), round(r.height()), dpr, view.lat0, view.lon0,
-                  tuple((a.uid, a.variant, len(a.rings), sum(len(x) for x in a.rings)) for a in steady), sel,
-                  sel_key, self._style_sig())
-        e = caches.get(slot)
-        now = time.monotonic()
-        W, H = r.width(), r.height()
-        mx, my = W * self.AREA_MARGIN, H * self.AREA_MARGIN
         if steady:
-            if e is not None and e["static"] == static:
-                if abs(vt.scale - e.get("seen_scale", e["scale"])) > 1e-9:
-                    e["seen_scale"] = vt.scale
-                    e["scale_changed"] = now
-                k = vt.scale / e["scale"]
-                left = r.x() + W / 2 + (e["cx"] - vt.cx) * vt.scale - (mx + W / 2) * k
-                top = r.y() + H / 2 - (e["cy"] - vt.cy) * vt.scale - (my + H / 2) * k
-                target = QRectF(left, top, (W + 2 * mx) * k, (H + 2 * my) * k)
-                covers = target.contains(r)
-                if abs(k - 1.0) < 1e-6 and covers:
-                    painter.drawImage(target.topLeft(), e["img"])            # (the usual case: just stamp it)
-                    e = "done"
-                elif covers and now - e.get("scale_changed", 0) < self.AREA_SETTLE_S:
-                    painter.save()
-                    painter.setRenderHint(_QP.SmoothPixmapTransform, False)
-                    painter.drawImage(target, e["img"])                       # zooming: stretched for now
-                    painter.restore()
-                    if not getattr(self, "_area_settle_pending", False):
-                        self._area_settle_pending = True
+            key = (view.lat0, view.lon0,
+                   tuple((a.uid, a.variant, len(a.rings), sum(len(x) for x in a.rings)) for a in steady), sel,
+                   sel_key, self._style_sig())
 
-                        def settle():
-                            self._area_settle_pending = False
-                            self.changed.emit()
-                        QTimer.singleShot(int(self.AREA_SETTLE_S * 1000) + 20, settle)
-                    e = "done"
-            if e != "done":
-                img = QImage(max(1, int((W + 2 * mx) * dpr)), max(1, int((H + 2 * my) * dpr)),
-                             QImage.Format_ARGB32_Premultiplied)
-                img.setDevicePixelRatio(dpr)
-                img.fill(0)
-                p = _QP(img)
-                p.setRenderHint(_QP.Antialiasing, True)
-                p.translate(mx - r.x(), my - r.y())
-                big = _Grown(vt, mx, my)
+            def draw(p, big):
                 for a in steady:
                     self._paint_area(p, big, view, a, a.uid == sel or (sel_key is not None and a.key == sel_key))
-                p.end()
-                caches[slot] = {"static": static, "scale": vt.scale, "seen_scale": vt.scale, "cx": vt.cx,
-                                "cy": vt.cy, "img": img, "scale_changed": 0.0}
-                painter.drawImage(QRectF(r.x() - mx, r.y() - my, W + 2 * mx, H + 2 * my).topLeft(), img)
+            self._area_pic.paint(painter, vt, key, draw)
         for a in flashing:
             self._paint_area(painter, vt, view, a, a.uid == sel or (sel_key is not None and a.key == sel_key),
                              self.flashing(a))
@@ -604,8 +582,18 @@ class WarningsOverlay(QObject):
             return 0
 
     def visible_reports(self):
-        """Reports drawn now: types switched on, and (archive) near the frame's time."""
+        """Reports drawn now: types switched on, and (archive) near the frame's time. (Asked on every mouse
+        move too, so it's remembered until any of that changes.)"""
         t = self.frame_time
+        key = (id(self.reports), len(self.reports), t, self.mode, repr(self.settings["report_types"]))
+        memo = self.__dict__.get("_vis_reports")
+        if memo is not None and memo[0] == key:
+            return memo[1]
+        out = self._filter_reports(t)
+        self._vis_reports = (key, out)
+        return out
+
+    def _filter_reports(self, t):
         out = []
         for r in list(self.reports):
             if not report_on(self.settings, r):

@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QPen, QPolygonF
 from ..data.aws import friendly_error
 from ..products.geometry import aeqd_forward
 from ..render.fonts import ui_font
+from ..render.picture_cache import PictureCache
 from . import feeds
 
 UA = {"User-Agent": "RadarForge (NEXRAD viewer; github.com/LibexiL/RadarForge)"}
@@ -48,6 +49,7 @@ class ChasersOverlay(QObject):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
         self._timer.start(60_000)         # the feed refreshes every minute
+        self._pic = PictureCache(self.changed.emit)
 
     def layer_on(self):
         return bool(self.settings["overlays"].get("chasers", False))
@@ -124,11 +126,11 @@ class ChasersOverlay(QObject):
     def _visible(self):
         return self.enabled() and self.is_live()
 
-    def _shown(self, c, follow) -> bool:
+    def _shown(self, c, follow, layer=None) -> bool:
         """On the map: followed chasers always; the rest when the layer is on (active reporters only, if set)."""
         if c["name"] in follow:
             return True
-        return self.layer_on() and c.get("active", True)
+        return (self.layer_on() if layer is None else layer) and c.get("active", True)
 
     def _xy(self, c, view):
         if c.get("_p") != (view.lat0, view.lon0):
@@ -138,9 +140,16 @@ class ChasersOverlay(QObject):
         return c["xy"]
 
     def paint(self, painter, vt, panel, view):
+        """Drawn once into a picture and reused until the positions come in again or a minute passes (the
+        colours show how old each position is)."""
         if not self._visible() or not self.chasers:
             return
         now = datetime.now(timezone.utc)
+        key = (id(self.chasers), len(self.chasers), tuple(sorted(self.followed())), self.layer_on(),
+               bool(self.settings["chaser_names"]), int(now.timestamp() // 60), view.lat0, view.lon0)
+        self._pic.paint(painter, vt, key, lambda p, big: self._draw(p, big, view, now))
+
+    def _draw(self, painter, vt, view, now):
         x0, y0, x1, y1 = vt.world_bounds(pad=12.0 / max(vt.scale, 1e-3))
         small = vt.km_across > 1600
         names = bool(self.settings["chaser_names"]) and vt.km_across < 600
@@ -148,8 +157,9 @@ class ChasersOverlay(QObject):
         follow = set(self.followed())
         gold = QColor(255, 206, 64)
         # followed chasers last, so they're on top
+        layer = self.layer_on()
         for c in sorted(list(self.chasers), key=lambda c: c["name"] in follow):
-            if not self._shown(c, follow):
+            if not self._shown(c, follow, layer):
                 continue
             x, y = self._xy(c, view)
             if not (x0 <= x <= x1 and y0 <= y <= y1):
@@ -187,8 +197,9 @@ class ChasersOverlay(QObject):
             return None
         best, bd = None, tol * 1.3
         follow = set(self.followed())
+        layer = self.layer_on()
         for c in list(self.chasers):
-            if "xy" not in c or not self._shown(c, follow):
+            if "xy" not in c or not self._shown(c, follow, layer):
                 continue
             d = math.hypot(c["xy"][0] - x, c["xy"][1] - y)
             if d < bd:

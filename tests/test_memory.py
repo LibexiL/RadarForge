@@ -111,7 +111,26 @@ def test_engine_counts_everything_an_image_holds(tmp_path):
     for i in range(2, 14):
         e._put((i, 0, "REF", 0, ()), img((i, 0, "REF", 0, ())))
     assert e._bytes == sum(e._sizes.values()) <= 4_200_000 + 400_000
-    assert e._bytes <= max(1e6, 3.2e6) + 400_000 or len(e._cache) <= 8
+    assert e._bytes <= max(1e6, 3.2e6 * 1.15) + 400_000 or len(e._cache) <= 8
+
+
+def test_engine_keeps_a_whole_loop_of_full_size_images(tmp_path, monkeypatch):
+    """The loop on screen stays cached whatever its images weigh: a 4-panel, 20-scan loop of full-resolution
+    scans (over 5 MB each) used to overflow a budget that counted 3 MB an image and be remade on every pass."""
+    from radarforge.config import Settings
+    from radarforge.products import engine as eng
+    from radarforge.products.engine import ProductEngine, SweepImage
+    monkeypatch.setattr(eng, "_ram_gb", lambda: 16.0)
+    s = Settings(path=tmp_path / "s.json")
+    s["image_cache_mb"] = 300
+    s["loop_frames"] = 20
+    s["layout"] = 4
+    e = ProductEngine(s)
+    az = np.arange(720, dtype=np.float32) / 2
+    for i in range(80):
+        e._put((i, 0, "REF", 0, ()), SweepImage((i, 0, "REF", 0, ()), "REF", np.zeros((720, 1832), np.float32),
+                                                az, az, az, 2.0, 0.25, 0.5, False, None))
+    assert len(e._cache) == 80                       # 80 x 5.3 MB: well past the 300 MB setting
 
 
 def test_engine_forgets_departed_frames_and_old_revisions(tmp_path):

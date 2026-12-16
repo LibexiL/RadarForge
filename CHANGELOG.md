@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.33.0 – 2026-12-16
+
+**Winter mode is smooth again, and the whole map is quicker.**
+
+- **The freezing line no longer slows the map down.** It used to be drawn from scratch for every scan of the
+  loop and every step of a pan – tens of milliseconds each time, more on a high-resolution screen. It's now
+  worked out once per model hour (simplified to what the zoom can show), drawn once, and reused: a loop playing
+  just stamps it, panning slides it, and zooming stretches it for a moment before drawing it sharp again.
+- **The same for the other busy layers:** placefiles (a big one was the slowest thing on the map – about 200 ms
+  every time the map was drawn), lightning, surface station plots, storm chasers and storm reports.
+- **Lightning** draws nearly three times as fast when it does need drawing (archive loops, where every scan has
+  its own flashes).
+- **Long loops in big layouts** (say 6 panels × 20 scans) no longer stutter: every scan's images now stay on the
+  graphics card and in memory, instead of being made and uploaded again on every pass.
+- **The freezing line follows the loop's hour** in archives that span two hours (it stayed on the first hour's
+  line for ten minutes), and the precipitation type and the freezing line share one model download (they could
+  each start the same one at once).
+- **Archive and file loops** no longer ask again for storm reports or earlier warnings on every scan when the
+  download fails (offline, or the server is down); they try again after a minute.
+- Moving the mouse over a map with lots of reports and chasers is about twice as quick.
+
+In testing with winter mode and busy layers (an 8000-flash lightning outbreak, a 3000-line placefile, 2500
+station plots): each loop frame went from about 210 ms to 65 ms of drawing, each panning step from 200 ms to
+55 ms, and each zoom step from 145 ms to 50 ms (most of what's left is the radar itself, which a graphics card
+draws much faster than the test machine did).
+
 ## 1.32.0 – 2026-12-06
 
 **Chasers you follow, faster live loops, and a round of bug fixes.**

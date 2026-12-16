@@ -13,11 +13,12 @@ from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
-from PySide6.QtCore import QLineF
-from PySide6.QtGui import QColor, QPen
+from PySide6.QtCore import QLineF, QPointF
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
 
 from ..data import aws
 from ..products.geometry import aeqd_forward
+from ..render.picture_cache import PictureCache
 from .bglayer import BackgroundLayer
 
 GLM_PRODUCT = "GLM-L2-LCFA"
@@ -144,6 +145,7 @@ class LightningOverlay(BackgroundLayer):
         self.store = FlashStore()
         self._xy = None                   # (center, end, times, x, y) projected for drawing
         self.last_ok = None
+        self._pic = PictureCache(self.changed.emit)
 
     def enabled(self):
         return bool(self.settings["overlays"].get("lightning", False))
@@ -218,11 +220,17 @@ class LightningOverlay(BackgroundLayer):
         return self._xy
 
     def paint(self, painter, vt, panel, view):
+        """Drawn once into a picture and reused until new flashes come in or the time moves on (thousands of
+        flashes take a while to draw)."""
         if not self.enabled():
             return
-        _k, end, times, x, y = self._projected(view)
-        if len(x) == 0:
+        xy = self._projected(view)
+        if len(xy[3]) == 0:
             return
+        self._pic.paint(painter, vt, (xy[0], id(xy[2])), lambda p, big: self._draw(p, big, xy))
+
+    def _draw(self, painter, vt, xy):
+        _k, end, times, x, y = xy
         x0, y0, x1, y1 = vt.world_bounds(pad=5)
         sel = (x >= x0) & (x <= x1) & (y >= y0) & (y <= y1)
         if not sel.any():
@@ -236,18 +244,43 @@ class LightningOverlay(BackgroundLayer):
         r = 3.5 if vt.scale > 1.5 else 2.5
         limits = [lim for lim, _rgb in AGE_COLORS]
         bucket = np.searchsorted(limits, age, side="left").clip(0, len(AGE_COLORS) - 1)
-        halo = QPen(QColor(0, 0, 0, 170), 3.0)
+        dev = painter.device()
+        dpr = dev.devicePixelRatioF() if hasattr(dev, "devicePixelRatioF") else 1.0
         for b in range(len(AGE_COLORS) - 1, -1, -1):         # oldest first, newest on top
             k = np.nonzero(bucket == b)[0]
             if not len(k):
                 continue
-            xs, ys = sx[k].tolist(), sy[k].tolist()
-            lines = [QLineF(a - r, c, a + r, c) for a, c in zip(xs, ys)]
-            lines += [QLineF(a, c - r, a, c + r) for a, c in zip(xs, ys)]
-            painter.setPen(halo)
-            painter.drawLines(lines)
-            painter.setPen(QPen(QColor(*AGE_COLORS[b][1]), 1.4))
-            painter.drawLines(lines)
+            # each flash is a small picture of its cross stamped in place (thousands of crosses drawn as lines
+            # took nearly three times as long), on whole device pixels so it's copied, never resampled
+            spr = self._sprite(b, r, dpr)
+            half = spr.width() / dpr / 2
+            px = (np.round((sx[k] - half) * dpr) / dpr).tolist()
+            py = (np.round((sy[k] - half) * dpr) / dpr).tolist()
+            draw = painter.drawImage
+            for a, c in zip(px, py):
+                draw(QPointF(a, c), spr)
+
+    def _sprite(self, bucket, r, dpr):
+        """A flash's cross for an age bucket: a dark halo under a coloured cross."""
+        key = (bucket, r, dpr)
+        cache = self.__dict__.setdefault("_sprites", {})
+        spr = cache.get(key)
+        if spr is None:
+            size = 2 * r + 5
+            spr = QImage(int(math.ceil(size * dpr)), int(math.ceil(size * dpr)), QImage.Format_ARGB32_Premultiplied)
+            spr.setDevicePixelRatio(dpr)
+            spr.fill(0)
+            q = QPainter(spr)
+            q.setRenderHint(QPainter.Antialiasing, True)
+            c = spr.width() / dpr / 2
+            cross = [QLineF(c - r, c, c + r, c), QLineF(c, c - r, c, c + r)]
+            q.setPen(QPen(QColor(0, 0, 0, 170), 3.0))
+            q.drawLines(cross)
+            q.setPen(QPen(QColor(*AGE_COLORS[bucket][1]), 1.4))
+            q.drawLines(cross)
+            q.end()
+            cache[key] = spr
+        return spr
 
     def caption(self):
         if not self.enabled():

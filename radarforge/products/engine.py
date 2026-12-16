@@ -266,14 +266,21 @@ class ProductEngine:
                     self._missing.popitem(last=False)
             return
         # the setting (on a computer with under 8 GB, at most ~45 MB per GB, so a 4 GB laptop keeps ~180 MB),
-        # but never less than the loop on screen needs (frames x panels, ~3 MB an image)
+        # but never less than the loop on screen needs: frames x panels images of the size they really are
+        # (a full-resolution scan is over 5 MB; counting 3 MB made a 4-panel, 20-scan loop remake its images
+        # on every pass), up to a third of the computer's memory
         s = self.settings
         want = float(s["image_cache_mb"])
         ram = _ram_gb()
         if 0 < ram < 8:
             want = min(want, ram * 45.0)
-        budget = max(want, int(s["loop_frames"] or 10) * int(s["layout"] or 1) * 3.2) * 1e6
         n = img.nbytes
+        with self._lock:
+            each = max(3.2e6, (self._bytes + n) / (len(self._cache) + 1))
+        loop = int(s["loop_frames"] or 10) * int(s["layout"] or 1) * each * 1.15 / 1e6
+        if ram > 0:
+            loop = min(loop, ram * 1024 / 3)
+        budget = max(want, loop) * 1e6
         with self._lock:
             old = self._sizes.pop(key, None)
             if self._cache.pop(key, None) is not None and old is not None:

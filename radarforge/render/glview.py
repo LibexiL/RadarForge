@@ -28,6 +28,10 @@ from .map_tools import MapToolsMixin
 from .view_common import DEFAULT_COLORS, LEGEND_H, HOVER_DELAY_MS, LAYOUTS
 
 
+GPU_BUDGET_BYTES = 1024 * 1024 * 1024     # radar images kept on the graphics card (about 2.6 MB each)
+GPU_MIN_IMAGES = 96
+
+
 def default_format():
     from ..gl_setup import make_format
     return make_format("core-msaa")
@@ -163,6 +167,8 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         self._gl_ready = False
         self.paint_serial = 0             # counts finished paints (loop export waits for a fresh one)
         self._gpu: OrderedDict = OrderedDict()
+        self._gpu_bytes: dict = {}        # what each image takes on the graphics card
+        self._gpu_total = 0
         self._luts: dict = {}
         self._map_vbos: dict = {}
         self._maps_dirty = True
@@ -392,6 +398,8 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         self._cache = None
         self._scene_dirty = True
         self._gpu.clear()
+        self._gpu_bytes.clear()
+        self._gpu_total = 0
         self._luts.clear()
         self._map_vbos = {}
         self._maps_dirty = True
@@ -424,6 +432,8 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         for res in list(self._gpu.values()):
             self._free(res)
         self._gpu.clear()
+        self._gpu_bytes.clear()
+        self._gpu_total = 0
         for tex, _lo, _hi, _ct in self._luts.values():
             GL.glDeleteTextures([tex])
         self._luts.clear()
@@ -504,8 +514,14 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         GL.glBindVertexArray(0)
         res = (tex, vao, vbo, len(verts))
         self._gpu[key] = res
-        while len(self._gpu) > 96:
-            _, old = self._gpu.popitem(last=False)
+        size = vals.nbytes + verts.nbytes
+        self._gpu_bytes[key] = size
+        self._gpu_total += size
+        # every scan of a loop in every panel stays on the graphics card (six panels of a 60-scan loop is 360
+        # images): dropping one only to upload it again a moment later made long loops stutter
+        while len(self._gpu) > GPU_MIN_IMAGES and self._gpu_total > GPU_BUDGET_BYTES:
+            k, old = self._gpu.popitem(last=False)
+            self._gpu_total -= self._gpu_bytes.pop(k, 0)
             self._free(old)
         return res
 

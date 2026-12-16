@@ -17,6 +17,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainterPath, QP
 from ..config import PLACEFILE_CACHE
 from ..data.aws import friendly_error
 from ..products.geometry import aeqd_forward
+from ..render.picture_cache import PictureCache
 
 NM = 1.852
 
@@ -79,6 +80,7 @@ class Placefile:
     error: str = ""
     enabled: bool = True
     _proj: tuple | None = None
+    _arrays: tuple | None = None       # (bounds N x 4, zoom thresholds, time ranges N x 2, any timed), see _project
 
 
 _num = re.compile(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?")
@@ -345,6 +347,8 @@ class PlacefileManager(QObject):
         self._lock = threading.Lock()
         self.frame_time = None         # datetime for TimeRange filtering
         self.lat0 = self.lon0 = None
+        self._pic = PictureCache(self.changed.emit)           # drawn once, reused (see paint)
+        self._pic_below = PictureCache(self.changed.emit)
 
     def entries(self):
         return list(self.settings["placefiles"])
@@ -418,11 +422,33 @@ class PlacefileManager(QObject):
 
     # ------------------------------------------------------------------ drawing
     def _project(self, pf, lat0, lon0):
+        """Every item in km around the radar, with what picking the visible ones needs as arrays (bounds, zoom
+        thresholds, time ranges): a big placefile is then sorted in one go instead of item by item."""
         if pf._proj == (lat0, lon0):
             return
-        for it in pf.items:
+        items = pf.items
+        n = len(items)
+        bounds = np.full((n, 4), np.nan)
+        thr = np.empty(n)
+        tr = np.full((n, 2), np.nan)
+        for i, it in enumerate(items):
             it.x, it.y = aeqd_forward(it.lat, it.lon, lat0, lon0)
+            if it.x is not None and np.size(it.x):
+                bounds[i] = (np.nanmin(it.x), np.nanmin(it.y), np.nanmax(it.x), np.nanmax(it.y))
+            thr[i] = it.threshold
+            if it.t0 is not None and it.t1 is not None:
+                tr[i] = (it.t0.timestamp(), it.t1.timestamp())
+        pf._arrays = (bounds, thr, tr, bool(np.isfinite(tr[:, 0]).any()))
         pf._proj = (lat0, lon0)
+
+    def _time_mask(self, pf):
+        """Items of a placefile with time ranges that apply at the frame's time (None: no time ranges)."""
+        _b, _thr, tr, timed = pf._arrays
+        t = self.frame_time
+        if not timed or t is None:
+            return None
+        ts = t.timestamp()
+        return ~np.isfinite(tr[:, 0]) | ((tr[:, 0] <= ts) & (ts <= tr[:, 1]))
 
     def below(self, url):
         return any(p["url"] == url and p.get("below", False) for p in self.settings["placefiles"])
@@ -442,22 +468,64 @@ class PlacefileManager(QObject):
         with self._lock:
             files = [pf for url, pf in self.files.items() if self.enabled(url) and self.below(url) == below]
         x0, y0, x1, y1 = vt.world_bounds(pad=50.0 / max(vt.scale, 1e-3))
-        t = self.frame_time
         for pf in files:
             self._project(pf, view.lat0, view.lon0)
-            for it in pf.items:
-                if it.x is None or zoom_nm > it.threshold:
-                    continue
-                if t is not None and it.t0 is not None and it.t1 is not None and not (it.t0 <= t <= it.t1):
-                    continue
-                if it.x.max() < x0 or it.x.min() > x1 or it.y.max() < y0 or it.y.min() > y1:
-                    continue
-                yield pf, it
+            b, thr, _tr, _timed = pf._arrays
+            with np.errstate(invalid="ignore"):
+                m = (thr >= zoom_nm) & (b[:, 2] >= x0) & (b[:, 0] <= x1) & (b[:, 3] >= y0) & (b[:, 1] <= y1)
+            tm = self._time_mask(pf)
+            if tm is not None:
+                m &= tm
+            items = pf.items
+            for i in np.flatnonzero(m).tolist():
+                yield pf, items[i]
+
+    def _files(self, below):
+        with self._lock:
+            return [pf for url, pf in self.files.items() if self.enabled(url) and self.below(url) == below]
 
     def paint_below(self, painter, vt, panel, view):
         self.paint(painter, vt, panel, view, below=True)
 
     def paint(self, painter, vt, panel, view, below=False):
+        """Drawn once into a picture and reused (a big placefile takes a long time to draw): again when a file
+        is reloaded or switched, the radar changes, or the frame's time changes which items apply."""
+        files = self._files(below)
+        if not files:
+            return
+        sig = []
+        for pf in files:
+            self._project(pf, view.lat0, view.lon0)
+            tm = self._time_mask(pf)
+            sig.append((pf.url, id(pf), pf.loaded_at, None if tm is None else hash(np.packbits(tm).tobytes())))
+        pic = self._pic_below if below else self._pic
+        key = (tuple(sig), view.lat0, view.lon0, self._shown_thresholds(files, vt))
+        pic.paint(painter, vt, key, lambda p, big: self._draw(p, big, view, below))
+
+    @staticmethod
+    def _shown_thresholds(files, vt):
+        """How many of the files' zoom thresholds the view is inside: the picture changes only when zooming
+        crosses one (most placefiles show everything at every zoom)."""
+        zoom_nm = vt.km_across / NM / 2.0
+        n = 0
+        for pf in files:
+            thr = np.unique(pf._arrays[1])
+            n = n * 997 + int((thr >= zoom_nm).sum())
+        return n
+
+    def _font(self, pf, n):
+        fonts = pf.__dict__.setdefault("_qfonts", {})
+        font = fonts.get(n)
+        if font is None:
+            f = pf.fonts.get(n, PFFont())
+            font = QFont(f.face, 1)
+            font.setPixelSize(max(6, f.size))
+            font.setBold(f.bold)
+            font.setItalic(f.italic)
+            fonts[n] = font
+        return font
+
+    def _draw(self, painter, vt, view, below):
         for pf, it in self._visible_items(vt, view, below):
             k = it.kind
             if k in ("line", "polygon", "triangles"):
@@ -486,11 +554,7 @@ class PlacefileManager(QObject):
                 if it.offsets is not None:
                     sx += float(it.offsets[0, 0])
                     sy -= float(it.offsets[0, 1])
-                f = pf.fonts.get(it.font, PFFont())
-                font = QFont(f.face, 1)
-                font.setPixelSize(max(6, f.size))
-                font.setBold(f.bold)
-                font.setItalic(f.italic)
+                font = self._font(pf, it.font)
                 painter.setFont(font)
                 fm = QFontMetricsF(font)
                 c = QColor(*it.color)
@@ -538,7 +602,15 @@ class PlacefileManager(QObject):
         with self._lock:
             files = [pf for url, pf in self.files.items() if self.enabled(url)]
         for pf in files:
-            for it in pf.items:
+            arrays = getattr(pf, "_arrays", None)
+            if arrays is None:
+                continue
+            b = arrays[0]
+            pad = tol + 0.5
+            with np.errstate(invalid="ignore"):
+                near = (b[:, 0] - pad <= x) & (x <= b[:, 2] + pad) & (b[:, 1] - pad <= y) & (y <= b[:, 3] + pad)
+            for i in np.flatnonzero(near).tolist():
+                it = pf.items[i]
                 if not it.hover or it.x is None:
                     continue
                 if it.kind == "line" and it.offsets is None and len(it.x) > 1:

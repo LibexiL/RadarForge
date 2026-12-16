@@ -39,21 +39,6 @@ def carry_geometry(old, new):
             a.xy, a._proj, a._path = o.xy, o._proj, o._path
 
 
-class _Grown:
-    """A view transform whose visible bounds reach [mx], [my] pixels past each side (for the area picture)."""
-
-    def __init__(self, vt, mx, my):
-        self._vt, self._mx, self._my = vt, mx, my
-
-    def __getattr__(self, name):
-        return getattr(self._vt, name)
-
-    def world_bounds(self, pad=0.0):
-        x0, y0, x1, y1 = self._vt.world_bounds(pad)
-        dx, dy = self._mx / self._vt.scale, self._my / self._vt.scale
-        return x0 - dx, y0 - dy, x1 + dx, y1 + dy
-
-
 def qpath(polylines, close=False, winding=True):
     """A QPainterPath from [N x 2 arrays] in one go (Qt's own serialised path format, filled from numpy) -
     a hundred times quicker than adding the points one by one."""

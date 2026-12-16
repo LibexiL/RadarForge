@@ -19,12 +19,14 @@ from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
-from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QColor, QFont, QPainterPath, QPen
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QFont, QPen
 
+from ..products.geometry import aeqd_inverse
+from ..render.picture_cache import PictureCache
 from . import grib2, models
 from .bglayer import BackgroundLayer
-from ..products.geometry import aeqd_inverse
+from .warning_shapes import qpath
 
 PTYPE_HALF_KM = 480.0
 PTYPE_N = 480                       # 2 km cells around the radar
@@ -126,11 +128,31 @@ def _unreachable(exc) -> bool:
     return isinstance(exc, (requests.ConnectionError, requests.Timeout))
 
 
+def grid_key(lat0, lon0, t: datetime | None):
+    """Which grid a radar's scan at t (None: now) uses: (lat, lon, the hour nearest t)."""
+    t = (t or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    hour = (t + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
+    return (round(lat0, 3), round(lon0, 3), hour)
+
+
+def cached_grid(lat0, lon0, t: datetime | None):
+    """The grid for (lat0, lon0) at t if it's already here (never downloads)."""
+    key = grid_key(lat0, lon0, t)
+    with _LOCK:
+        g = _GRIDS.get(key)
+        if g is not None:
+            _GRIDS.move_to_end(key)
+        return g
+
+
+_INFLIGHT: dict = {}                # key -> Event: a grid being fetched (others asking for it wait for that one)
+
+
 def surface_grid(lat0, lon0, t: datetime | None, wait=True):
     """The HRRR surface grid for the hour of t (None: now) around (lat0, lon0); None if it can't be had."""
     t = (t or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    hour = (t + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
-    key = (round(lat0, 3), round(lon0, 3), hour)
+    key = grid_key(lat0, lon0, t)
+    hour = key[2]
     with _LOCK:
         g = _GRIDS.get(key)
         if g is not None:
@@ -138,9 +160,29 @@ def surface_grid(lat0, lon0, t: datetime | None, wait=True):
             return g
         if time.time() - _FAILED.get(key, 0) < 300:
             return None
+        busy = _INFLIGHT.get(key)
+        if busy is None and wait:
+            _INFLIGHT[key] = threading.Event()
     if not wait:
-        threading.Thread(target=surface_grid, args=(lat0, lon0, t), daemon=True).start()
+        if busy is None:
+            threading.Thread(target=surface_grid, args=(lat0, lon0, t), daemon=True).start()
         return None
+    if busy is not None:
+        # the same grid is on its way for someone else (the freezing line and every scan's precipitation type
+        # ask at once): wait for that download rather than starting another
+        busy.wait(120)
+        with _LOCK:
+            return _GRIDS.get(key)
+    try:
+        return _fetch_surface_grid(lat0, lon0, t, key, hour)
+    finally:
+        with _LOCK:
+            ev = _INFLIGHT.pop(key, None)
+        if ev is not None:
+            ev.set()
+
+
+def _fetch_surface_grid(lat0, lon0, t, key, hour):
     m = models.MODELS["hrrr"]
     last = None
     if hour < HRRR_START:                   # before the HRRR archive: nothing to ask for
@@ -229,6 +271,70 @@ def ptype_values(ref, az_deg, first_gate, gate_km, elev_deg, grid: SurfaceGrid |
 
 
 # --------------------------------------------------------------------------- the freezing line
+LINE_LODS_KM = (0.0, 0.3, 0.6, 1.2, 2.4)    # the line simplified this much (km) for zoomed-out views
+
+
+class FreezingLines:
+    """The 32 °F line of one grid, in world km (radar-centred): each level of detail is [(points, bounds)]."""
+
+    def __init__(self, lods, labels):
+        self.lods = lods                # [(tolerance km, longest segment km, [(N x 2 array, (x0, y0, x1, y1))])]
+        self.labels = labels            # [(x, y)]: where "32°F" goes (the middle of each long stretch)
+
+    def for_scale(self, scale):
+        """The simplest level that still looks the same at this zoom (px per km): within about half a pixel."""
+        want = 0.5 / max(scale, 1e-6)
+        best = self.lods[0]
+        for lod in self.lods:
+            if lod[0] <= want:
+                best = lod
+        return best
+
+
+def freezing_lines(g: SurfaceGrid) -> FreezingLines:
+    """The grid's 32 °F contours, made once per grid (on a worker thread) rather than while drawing."""
+    from skimage import measure
+    v = np.nan_to_num(g.t2f, nan=60.0)
+    n = v.shape[0]
+    cell = 2 * g.half_km / n
+    raw = []
+    for c in measure.find_contours(v, 32.0):
+        if len(c) < 6:
+            continue
+        x = -g.half_km + (c[:, 1] + 0.5) * cell
+        y = g.half_km - (c[:, 0] + 0.5) * cell
+        raw.append(np.stack([x, y], 1))
+    lods = []
+    for tol in LINE_LODS_KM:
+        items, longest = [], 0.0
+        for pts in raw:
+            q = pts if tol == 0 else measure.approximate_polygon(pts, tol)
+            if len(q) < 2:
+                continue
+            longest = max(longest, float(np.hypot(*np.diff(q, axis=0).T).max()))
+            items.append((q, (float(q[:, 0].min()), float(q[:, 1].min()), float(q[:, 0].max()),
+                              float(q[:, 1].max()))))
+        lods.append((tol, longest, items))
+    labels = [(float(p[len(p) // 2, 0]), float(p[len(p) // 2, 1])) for p in raw if len(p) > 40]
+    return FreezingLines(lods, labels)
+
+
+def _visible_runs(pts, bounds, box):
+    """The parts of a line inside box (x0, y0, x1, y1), each with one point past either end."""
+    x0, y0, x1, y1 = box
+    if bounds[0] >= x0 and bounds[2] <= x1 and bounds[1] >= y0 and bounds[3] <= y1:
+        return [pts]
+    x, y = pts[:, 0], pts[:, 1]
+    inside = (x >= x0) & (x <= x1) & (y >= y0) & (y <= y1)
+    keep = inside.copy()
+    keep[1:] |= inside[:-1]
+    keep[:-1] |= inside[1:]
+    idx = np.flatnonzero(keep)
+    if len(idx) < 2:
+        return []
+    return [pts[run] for run in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1) if len(run) >= 2]
+
+
 class FreezingLineOverlay(BackgroundLayer):
     """The HRRR's 32 °F line (2 m) for the hour of the scan on screen."""
     title = "Freezing line"
@@ -238,7 +344,8 @@ class FreezingLineOverlay(BackgroundLayer):
         self.view = view
         self.time_fn = time_fn
         self.grid = None
-        self.lines = None              # (key, [Nx2 km])
+        self.lines = None              # FreezingLines of self.grid
+        self._pic = PictureCache(self.changed.emit)
 
     def enabled(self):
         return bool(self.settings["overlays"].get("freezing_line", False))
@@ -248,64 +355,67 @@ class FreezingLineOverlay(BackgroundLayer):
             return []
         lat0, lon0 = self.view.lat0, self.view.lon0
         t = self.time_fn()
+        want = grid_key(lat0, lon0, t)
         g = self.grid
-        hour = (t or datetime.now(timezone.utc)) + timedelta(minutes=30)
-        want = (round(lat0, 3), round(lon0, 3), hour.replace(minute=0, second=0, microsecond=0))
-        if g is not None and (round(g.center[0], 3), round(g.center[1], 3),
-                              g.valid.replace(minute=0, second=0, microsecond=0)) == want:
+        if g is not None and self.lines is not None and getattr(g, "_frz_key", None) == want:
+            return []
+        g = cached_grid(lat0, lon0, t)
+        if g is not None and getattr(g, "_frz_lines", None) is not None:
+            # a loop going back and forth over an hour: the other hour's line is already made
+            self._set(g, want)
+            self.changed.emit()
             return []
 
         def work():
             g2 = surface_grid(lat0, lon0, t)
             if g2 is None:
                 raise RuntimeError("no HRRR temperatures for this hour yet")
-            self.grid = g2
-            self.lines = None
-        return [("frz", work, 600)]
+            if getattr(g2, "_frz_lines", None) is None:
+                g2._frz_lines = freezing_lines(g2)
+            if grid_key(self.view.lat0, self.view.lon0, self.time_fn()) == want:
+                self._set(g2, want)
+        # (named by the hour: each hour's grid is fetched once, and a loop over two hours shows each its own)
+        return [(f"frz {want}", work, 0)]
+
+    def _set(self, g, key):
+        g._frz_key = key
+        self.lines = g._frz_lines
+        self.grid = g
 
     def on_frame(self):
         if self.enabled():
             self.refresh()
 
-    def _contours(self):
-        g = self.grid
-        if g is None:
-            return []
-        key = id(g)
-        if self.lines is None or self.lines[0] != key:
-            from skimage import measure
-            v = np.nan_to_num(g.t2f, nan=60.0)
-            n = v.shape[0]
-            out = []
-            for c in measure.find_contours(v, 32.0):
-                if len(c) < 6:
-                    continue
-                x = -g.half_km + (c[:, 1] + 0.5) * (2 * g.half_km / n)
-                y = g.half_km - (c[:, 0] + 0.5) * (2 * g.half_km / n)
-                out.append(np.stack([x, y], 1))
-            self.lines = (key, out)
-        return self.lines[1]
-
     def paint(self, painter, vt, panel, view):
-        if not self.enabled() or self.grid is None or self.grid.center != (view.lat0, view.lon0):
+        g = self.grid                  # (its lines come with it: a worker swapping the grid can't mix two hours)
+        lines = getattr(g, "_frz_lines", None)
+        if not self.enabled() or lines is None or g.center != (view.lat0, view.lon0):
             return
-        lines = self._contours()
         font = QFont(view.font_small)
         font.setBold(True)
-        for pts in lines:
-            path = QPainterPath()
-            sx, sy = vt.to_screen(pts[:, 0], pts[:, 1])
-            path.moveTo(float(sx[0]), float(sy[0]))
-            for a, b in zip(sx[1:].tolist(), sy[1:].tolist()):
-                path.lineTo(a, b)
-            painter.setPen(QPen(QColor(255, 255, 255, 210), 4.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            painter.drawPath(path)
-            painter.setPen(QPen(QColor(40, 90, 255), 2.2, Qt.DashLine, Qt.RoundCap, Qt.RoundJoin))
-            painter.drawPath(path)
-            if len(sx) > 40:
-                i = len(sx) // 2
-                if vt.rect.contains(QPointF(float(sx[i]), float(sy[i]))):
-                    view._halo_text(painter, float(sx[i]) + 4, float(sy[i]) - 4, "32°F", QColor(130, 170, 255), font)
+
+        def draw(p, big):
+            tol, longest, items = lines.for_scale(big.scale)
+            box = big.world_bounds(pad=longest + 8.0 / big.scale)
+            paths = []
+            for pts, bounds in items:
+                if bounds[2] < box[0] or bounds[0] > box[2] or bounds[3] < box[1] or bounds[1] > box[3]:
+                    continue
+                for run in _visible_runs(pts, bounds, box):
+                    sx, sy = big.to_screen(run[:, 0], run[:, 1])
+                    paths.append(qpath([np.stack([sx, sy], 1)]))
+            p.setPen(QPen(QColor(255, 255, 255, 210), 4.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            for path in paths:
+                p.drawPath(path)
+            p.setPen(QPen(QColor(40, 90, 255), 2.2, Qt.DashLine, Qt.RoundCap, Qt.RoundJoin))
+            for path in paths:
+                p.drawPath(path)
+            x0, y0, x1, y1 = big.world_bounds()
+            for x, y in lines.labels:
+                if x0 <= x <= x1 and y0 <= y <= y1:
+                    sx, sy = big.to_screen(x, y)
+                    view._halo_text(p, sx + 4, sy - 4, "32°F", QColor(130, 170, 255), font)
+        self._pic.paint(painter, vt, (id(g), id(lines), font.key()), draw)
 
     def caption(self):
         if not self.enabled() or self.grid is None:

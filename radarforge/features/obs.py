@@ -15,6 +15,7 @@ from PySide6.QtGui import QColor, QPen, QPolygonF
 from ..data.sites import all_sites, haversine_km
 from ..products.geometry import aeqd_forward
 from ..render.fonts import ui_font
+from ..render.picture_cache import PictureCache
 from .bglayer import UA, BackgroundLayer
 
 CURRENTS_URL = "https://mesonet.agron.iastate.edu/api/1/currents.json"
@@ -128,6 +129,7 @@ class SurfaceObsOverlay(BackgroundLayer):
         self._center = None
         self._xy = None
         self._shown = []
+        self._pic = PictureCache(self.changed.emit)
 
     def enabled(self):
         return bool(self.settings["overlays"].get("surface_obs", False)) and self.is_live()
@@ -173,12 +175,19 @@ class SurfaceObsOverlay(BackgroundLayer):
         return self._xy
 
     def paint(self, painter, vt, panel, view):
+        """Drawn once into a picture and reused until new observations come in (hundreds of station plots
+        take a while to draw)."""
         if not self.enabled():
             return
-        _k, obs, x, y = self._project(view)
-        self._shown = []
-        if not obs or vt.km_across > 2500:
+        xy = self._project(view)
+        if not xy[1] or vt.km_across > 2500:
+            self._shown = []
             return
+        self._pic.paint(painter, vt, (xy[0], id(xy[1])), lambda p, big: self._draw(p, big, view, xy))
+
+    def _draw(self, painter, vt, view, xy):
+        _k, obs, x, y = xy
+        self._shown = []
         x0, y0, x1, y1 = vt.world_bounds(pad=10)
         cell = 64.0 if vt.km_across > 600 else 48.0
         taken = set()
