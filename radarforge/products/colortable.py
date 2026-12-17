@@ -1,18 +1,3 @@
-"""GRLevelX-compatible color tables (.pal).
-
-Supported directives: Product, Units, Scale, Offset, Step, Decimals, RF,
-Color, Color4, SolidColor, SolidColor4, plus a RadarForge extension
-`Label: value text` for categorical legends. Lines starting with ';' or '#'
-are comments.
-
-Semantics (matching GR2Analyst / GRLevel3):
-  * values below the first entry are transparent
-  * `Color: v r g b [r2 g2 b2]` blends from (r,g,b) at v to either the
-    optional second colour or the next entry's colour at the next value
-  * `SolidColor` holds a constant colour until the next entry
-  * values at/above the last entry use the last entry's colour
-  * data values are converted with  display = data * Scale + Offset
-"""
 from __future__ import annotations
 
 import re
@@ -23,7 +8,6 @@ import numpy as np
 
 PALETTE_DIR = Path(__file__).with_name("palettes")
 
-# storage unit -> {table unit: factor}
 _UNIT_FACTORS = {
     "m/s": {"KTS": 1.943844, "KT": 1.943844, "KNOTS": 1.943844, "MPH": 2.236936,
             "KMH": 3.6, "KM/H": 3.6, "KPH": 3.6, "M/S": 1.0, "MPS": 1.0},
@@ -57,7 +41,6 @@ class ColorTable:
 
     # ------------------------------------------------------------------ #
     def data_scale(self, storage_units: str) -> float:
-        """Factor applied to stored data before lookup."""
         if self.scale is not None:
             return self.scale
         f = _UNIT_FACTORS.get(storage_units, {}).get(self.units.upper().replace(" ", ""))
@@ -78,7 +61,6 @@ class ColorTable:
         return last + max(last - prev, 1e-6)
 
     def color_at(self, v: np.ndarray) -> np.ndarray:
-        """Vectorised lookup in display units -> RGBA uint8 (N,4)."""
         v = np.asarray(v, np.float64)
         out = np.zeros(v.shape + (4,), np.float64)
         if not self.entries:
@@ -113,7 +95,6 @@ class ColorTable:
         return self.color_at(x), lo, hi
 
     def legend_stops(self, count: int = 12):
-        """(value, rgba) pairs for drawing a legend."""
         if self.labels:
             return [(v, tuple(self.color_at(np.array([v]))[0]), t) for v, t in sorted(self.labels.items())]
         lo, hi = self.vmin, self.vmax
@@ -202,9 +183,7 @@ def list_builtin() -> list:
 
 
 # --------------------------------------------------------------------------- #
-# matching a colour table to products
 # --------------------------------------------------------------------------- #
-# GRLevelX / GR2Analyst "Product:" names -> RadarForge palette family
 _PRODUCT_FAMILY = {
     "BR": "REF", "REF": "REF", "BREF": "REF", "CR": "REF", "CREF": "REF", "Z": "REF", "DBZ": "REF",
     "N0Q": "REF", "N0B": "REF", "N0R": "REF",
@@ -227,7 +206,6 @@ FAMILY_NAMES = {"REF": "reflectivity", "VEL": "velocity", "SW": "spectrum width"
 
 
 def table_family(ct: ColorTable):
-    """(family or None, label) – which kind of product a colour table was made for."""
     raw = (ct.product or "").strip()
     key = raw.upper().replace(" ", "")
     if key in _PRODUCT_FAMILY:

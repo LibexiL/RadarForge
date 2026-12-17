@@ -1,14 +1,3 @@
-"""Real-time Level II via the unidata-nexrad-level2-chunks bucket.
-
-Each volume is a folder of numbered chunks (S = start, I = intermediate, E = end). The tracker follows the
-newest volume chunk by chunk. It copes with the ways the feed misbehaves:
-
-* a chunk that never shows up: after GAP_WAIT seconds it's skipped (the volume is marked as having gaps and
-  the data manager swaps in the complete archive file when that appears);
-* a volume that never gets its end chunk, or a radar that restarts its numbering: after STALL_S seconds
-  without progress it looks for a newer volume and moves on;
-* downloads that fail: chunks are fetched in parallel and retried on the next poll, in order.
-"""
 from __future__ import annotations
 
 import time
@@ -17,12 +6,11 @@ from datetime import datetime, timezone
 from . import aws
 from .level2 import SweepBuilder, add_chunks, run_isolated
 
-BATCH = 3                # this many new chunks or more are decoded in a decoder process (catching up)
+BATCH = 3
 
-GAP_WAIT = 12.0          # seconds to wait for a missing chunk before skipping it (late ones come within seconds)
-STALL_S = 15.0           # seconds without new chunks before checking whether the radar moved on (a volume whose
-                         # end chunk never came: one cheap listing of the next volume number, never a false move)
-REFIND_S = 240.0         # seconds without new chunks before searching all volume numbers again
+GAP_WAIT = 12.0
+STALL_S = 15.0
+REFIND_S = 240.0
 
 
 class ChunkTracker:
@@ -63,7 +51,6 @@ class ChunkTracker:
                 "missing": len(self.missing), "abandoned": abandoned, "number": self.volume}
 
     def _moved_on(self, now):
-        """A newer volume number than the one we're waiting on, or None."""
         nxt = aws.next_volume_number(self.volume)
         ch = aws.list_chunks(self.site, nxt)
         ref = self.stamp or self.prev_stamp or ""
@@ -79,13 +66,12 @@ class ChunkTracker:
 
     # ------------------------------------------------------------------ polling
     def poll(self) -> list:
-        """Events (dicts): time, volume (Level2Volume), complete, missing (chunks skipped), abandoned."""
         if self.cancelled:
             return []
         now = time.time()
         events = []
         if self.volume is None:
-            n = aws.find_latest_volume(self.site)          # (starts from the number seen last time: quick)
+            n = aws.find_latest_volume(self.site)
             if n is None:
                 return events
             self._start(n)
@@ -102,7 +88,7 @@ class ChunkTracker:
             return events
         chunks = aws.list_chunks(self.site, self.volume)
         if chunks and chunks[0].stamp <= self.prev_stamp:
-            chunks = []          # leftovers from the previous cycle of this volume number
+            chunks = []
         if not chunks:
             return events
         if self.stamp is None:
@@ -110,7 +96,6 @@ class ChunkTracker:
         elif chunks[0].stamp != self.stamp:
             self._start(self.volume)
             self.stamp = chunks[0].stamp
-        # the chunks to add now: in order, skipping a gap only once it has lasted GAP_WAIT seconds
         take, expected, waiting = [], self.next_chunk, False
         for c in chunks:
             if c.number < expected:
@@ -141,7 +126,6 @@ class ChunkTracker:
             return events
         vol = None
         if len(got) >= BATCH:
-            # catching up on a volume: parse in a decoder process, off the app's own threads
             self.builder, oks, vol = run_isolated(add_chunks, self.builder, [d for _c, d in got], self.site,
                                                   f"chunks {self.volume}")
         else:
@@ -150,7 +134,7 @@ class ChunkTracker:
                 try:
                     self.builder.add_bytes(data)
                     oks.append(True)
-                except Exception:               # a damaged chunk: treat it as missing
+                except Exception:
                     oks.append(False)
         for (c, _d), ok in zip(got, oks):
             if not ok:
@@ -168,8 +152,6 @@ class ChunkTracker:
         return events
 
     def load_previous(self, newer_than=None):
-        """The volume before the one being followed, from its chunks, if it's finished and newer than
-        `newer_than` (datetime; e.g. the newest archive file). Fills the gap the archive is still behind on."""
         if self.volume is None or self.cancelled:
             return None
         n = self.volume - 1 if self.volume > 1 else 999

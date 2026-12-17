@@ -1,7 +1,3 @@
-"""Place search: towns from the built-in map data (instant, offline) and OpenStreetMap's Nominatim search
-(towns, roads, addresses, landmarks; one request per search, as its usage policy asks), plus the marker that
-shows the place found on the map.
-"""
 from __future__ import annotations
 
 import re
@@ -44,7 +40,6 @@ _COORDS = re.compile(r"^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?
 
 
 def parse_coords(text: str):
-    """(lat, lon) from "35.22, -97.44", or None."""
     m = _COORDS.match(text or "")
     if not m:
         return None
@@ -53,7 +48,6 @@ def parse_coords(text: str):
 
 
 def split_state(text: str):
-    """("springfield", "MO") from "Springfield, MO" / "springfield missouri"; the state is None if not given."""
     t = " ".join((text or "").replace(",", " , ").split()).strip().lower()
     if "," in t:
         name, rest = (p.strip() for p in t.split(",", 1))
@@ -73,8 +67,6 @@ def split_state(text: str):
 
 
 class LocalPlaces:
-    """Towns and cities in the built-in map data (name, position, population)."""
-
     def __init__(self, raw: dict):
         self.names = list(map(str, raw.get("city_name", [])))
         self.lower = [n.lower() for n in self.names]
@@ -104,7 +96,6 @@ class LocalPlaces:
         return self._county
 
     def state_at(self, lat: float, lon: float) -> str:
-        """US state (or territory) abbreviation at a point, or "" outside the US counties."""
         key = (round(lat, 3), round(lon, 3))
         if key in self._state_cache:
             return self._state_cache[key]
@@ -123,8 +114,6 @@ class LocalPlaces:
 
     # ------------------------------------------------------------------ search
     def search(self, text: str, limit: int = 8) -> list:
-        """Towns whose name starts with (then has a word starting with, then contains) the text, biggest
-        first. "Springfield, MO" or "springfield missouri" keeps those in that state."""
         name, st = split_state(text)
         if len(name) < 2:
             return []
@@ -145,7 +134,6 @@ class LocalPlaces:
             s = self.state_at(float(self.lat[i]), float(self.lon[i]))
             if st and s != st:
                 continue
-            # the data has a few towns twice (e.g. "New York" and "New York City"): keep one per spot
             key = (self.lower[i][:6], round(float(self.lat[i]), 1), round(float(self.lon[i]), 1))
             if key in seen:
                 continue
@@ -159,7 +147,6 @@ class LocalPlaces:
 
 
 def _inside(x, y, ring) -> bool:
-    """Point in polygon (ring: N x 2 lon/lat), vectorised ray casting."""
     xs, ys = ring[:, 0], ring[:, 1]
     xj, yj = np.roll(xs, 1), np.roll(ys, 1)
     cross = (ys > y) != (yj > y)
@@ -192,14 +179,12 @@ def osm_kind(r: dict) -> str:
 
 
 def short_label(display: str) -> str:
-    """'Moore, Cleveland County, Oklahoma, 73160, United States' -> 'Moore, Cleveland County, Oklahoma'."""
     parts = [p.strip() for p in (display or "").split(",") if p.strip()]
     parts = [p for p in parts if p not in ("United States", "United States of America") and not re.fullmatch(r"\d{5}(-\d{4})?", p)]
     return ", ".join(parts[:4])
 
 
 def _geom(gj) -> list:
-    """GeoJSON -> list of (N x 2) lon/lat arrays (lines and polygon outlines)."""
     if not isinstance(gj, dict):
         return []
     t, c = gj.get("type"), gj.get("coordinates")
@@ -238,7 +223,6 @@ def parse_nominatim(js) -> list:
 
 
 def search_osm(text: str, near=None, limit: int = 8) -> list:
-    """Nominatim search, favouring places near [near] = (lat, lon). At most one request a second."""
     params = {"q": text, "format": "jsonv2", "limit": limit, "polygon_geojson": 1, "polygon_threshold": 0.0005,
               "countrycodes": "us,pr,gu,vi,as,mp,ca,mx"}
     if near is not None:
@@ -259,8 +243,6 @@ MARK_RGB = (255, 79, 216)
 
 
 class SearchMarker:
-    """The place found: a pin with its name, and the road or boundary outline when there is one."""
-
     def __init__(self):
         self.place = None
         self._proj = None
@@ -298,7 +280,6 @@ class SearchMarker:
             painter.setPen(QPen(col, 2.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             painter.drawPolyline(poly)
         sx, sy = vt.to_screen(x, y)
-        # a map pin: a teardrop pointing at the spot
         painter.setPen(QPen(QColor(0, 0, 0), 1.5))
         painter.setBrush(col)
         tip = QPointF(sx, sy)

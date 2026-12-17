@@ -1,9 +1,3 @@
-"""NOAA MRMS swaths (rotation tracks, hail size, rainfall) from the noaa-mrms-pds bucket on AWS.
-
-Keys: CONUS/<Product>/<YYYYMMDD>/MRMS_<Product>_<YYYYMMDD-HHMMSS>.grib2.gz (rotation / hail every
-2 minutes, rainfall hourly). The newest file at or before the shown time is drawn, so swaths follow
-archive cases too.
-"""
 from __future__ import annotations
 
 import re
@@ -33,7 +27,6 @@ QPE_STOPS = [(0.01, (150, 230, 150, 0)), (0.1, (80, 200, 80, 190)), (0.25, (30, 
 LTG_STOPS = [(0.002, (255, 255, 0, 0)), (0.01, (255, 255, 0, 170)), (0.05, (255, 170, 0, 210)),
              (0.1, (255, 80, 0, 230)), (0.3, (255, 0, 0, 245)), (1.0, (255, 255, 255, 255))]
 
-# key -> (menu label, bucket product, kind, minutes covered, cadence minutes)
 PRODUCTS = {
     "rot30": ("Rotation track – 30 min", "RotationTrack30min_00.50", "rot", 30, 2),
     "rot60": ("Rotation track – 1 hour", "RotationTrack60min_00.50", "rot", 60, 2),
@@ -55,7 +48,6 @@ NOTHING = {"rot": "no rotation", "mesh": "no hail", "qpe": "no rain", "ltg": "no
 
 
 def visible_from(kind):
-    """The lowest value that shows a colour (the first stop is fully transparent)."""
     stops = STOPS[kind]
     for v, rgba in stops:
         if rgba[3] > 0:
@@ -77,7 +69,6 @@ def key_time(key: str):
 
 
 def pick_key(keys: list, t: datetime, max_age_min: float):
-    """The newest key at or before t (a minute's grace) that isn't older than max_age_min."""
     best, best_t = None, None
     for k in keys:
         kt = key_time(k)
@@ -89,7 +80,6 @@ def pick_key(keys: list, t: datetime, max_age_min: float):
 
 
 def find_file(product: str, t: datetime, cadence_min: int):
-    """(key, time) of the newest MRMS file for `product` at or before t."""
     window = max(20, cadence_min * 2 + 10)
     keys = []
     for day in sorted({(t - timedelta(minutes=window)).date(), t.date()}):
@@ -101,8 +91,7 @@ def find_file(product: str, t: datetime, cadence_min: int):
 
 
 def to_display(kind: str, v: np.ndarray) -> np.ndarray:
-    """MRMS units -> display units (rotation 1e-3/s, hail and rain inches); missing -> NaN."""
-    v = np.where(v < 0, np.nan, v).astype(np.float32)             # -999 / -99 / -3: missing or no coverage
+    v = np.where(v < 0, np.nan, v).astype(np.float32)
     if kind == "rot":
         if np.nanmax(v, initial=0.0) < 0.5:                          # file is in 1/s
             v = v * 1000.0
@@ -139,7 +128,7 @@ class MrmsOverlay(BackgroundLayer):
     def __init__(self, settings, view, time_fn, parent=None, key_setting="mrms_product", overlay_key="mrms"):
         super().__init__(settings, parent)
         self.view = view
-        self.time_fn = time_fn            # -> datetime of the shown frame, or None for "now" (live)
+        self.time_fn = time_fn
         self.key_setting = key_setting
         self.overlay_key = overlay_key
         self.raster = None
@@ -191,7 +180,6 @@ class MrmsOverlay(BackgroundLayer):
         return [(name, work, 30)]
 
     def on_frame(self):
-        """The shown frame changed (archive): fetch if the time moved."""
         if self.enabled():
             self.refresh()
 
@@ -219,7 +207,6 @@ class MrmsOverlay(BackgroundLayer):
 
 
 def sample_point(raster, lat, lon, lat0, lon0):
-    """Grid value of a raster at lat/lon (None outside)."""
     if raster is None:
         return None
     x, y = aeqd_forward(lat, lon, lat0, lon0)

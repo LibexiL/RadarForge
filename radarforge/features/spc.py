@@ -1,4 +1,3 @@
-"""SPC day 1-3 convective outlooks and mesoscale discussions (via the Iowa Environmental Mesonet API)."""
 from __future__ import annotations
 
 import threading
@@ -26,7 +25,6 @@ def _get_json(url, params=None):
 
 
 def fetch_outlook(now=None, day=1) -> list:
-    """The newest day 1, 2 or 3 outlook (tries the most recent issuances until one has areas)."""
     now = now or datetime.now(timezone.utc)
     last_exc, got = None, None
     reqs = feeds.outlook_requests(now) if day == 1 else feeds.outlook_requests_ahead(now, day)
@@ -75,7 +73,6 @@ class SpcOverlay(QObject):
         return d if d in (1, 2, 3) else 1
 
     def product(self) -> str:
-        """The outlook product shown (one the day has: day 3 has no tornado / wind / hail split)."""
         p = self.settings["spc_outlook_product"] or "cat"
         avail = feeds.products_for_day(self.day())
         if p not in avail:
@@ -123,7 +120,7 @@ class SpcOverlay(QObject):
                 try:
                     data = fn()
                     if name == "outlook":
-                        if data[0] == self.day():          # not a late answer for a day no longer shown
+                        if data[0] == self.day():
                             self.outlook_day, self.outlook = data
                     else:
                         self.mcds = data
@@ -172,7 +169,6 @@ class SpcOverlay(QObject):
                     if poly is None:
                         continue
                     draw_line(painter, poly, rgb, 2.0, "solid", halo=True)
-                    # label rings big enough to need one, just inside their northernmost point
                     if (xy[:, 0].max() - xy[:, 0].min()) * vt.scale > 60:
                         i = int(np.argmax(xy[:, 1]))
                         lx, ly = vt.to_screen(float(xy[i, 0]), float(xy[i, 1]))
@@ -189,7 +185,6 @@ class SpcOverlay(QObject):
                     view._halo_text(painter, lx - 22, ly - 6, f"MD {m['number']}", QColor(*feeds.MCD_RGB), font)
 
     def prob_areas(self, product=None):
-        """The shown product's areas, lowest probability first, significant (hatched) areas last."""
         product = product or self.product()
         cats = feeds.PRODUCT_CATEGORY.get(product, ())
         areas = [a for a in self.outlook if a["category"] in cats]
@@ -208,7 +203,6 @@ class SpcOverlay(QObject):
                 if poly is None:
                     continue
                 if sig:
-                    # significant severe (EF2+ tornadoes, 65 kt+ wind, 2 in+ hail): black hatching
                     painter.setPen(Qt.NoPen)
                     painter.setBrush(QBrush(QColor(0, 0, 0, 200), Qt.BDiagPattern))
                     painter.drawPolygon(poly)
@@ -250,7 +244,6 @@ class SpcOverlay(QObject):
         return txt + "\nClick the outline for the full discussion"
 
     def describe_outlook(self, lat, lon, cat=None) -> str | None:
-        """The outlook category (the hovered line's, if given) and the chances at a point."""
         o = feeds.outlook_at(self.outlook, lat, lon)
         if o is None and cat is None:
             return None
@@ -271,7 +264,6 @@ class SpcOverlay(QObject):
         return txt
 
     def describe(self, lat, lon) -> str | None:
-        """Everything SPC at a point (inside the shapes): used by the right-click menu."""
         m = self.mcd_at(lat, lon)
         if m is not None:
             return self.describe_mcd(m)
@@ -279,15 +271,12 @@ class SpcOverlay(QObject):
 
     @staticmethod
     def _on_label(m, x, y, px):
-        """Whether (x, y) is on an MD's "MD 1234" label, drawn just above its northernmost point (as paint()
-        does; [px]: km per screen pixel)."""
         xy = max(m["xy"], key=len)
         i = int(np.argmax(xy[:, 1]))
         dx, dy = (x - float(xy[i, 0])) / px, (y - float(xy[i, 1])) / px
         return -26 <= dx <= 50 and 2 <= dy <= 22
 
     def mcds_at(self, x, y, tol, view=None, inside=True):
-        """The MDs drawn under a point: inside one, on its outline or on its label."""
         view = view or self._view
         if view is None or not self._on("spc_mcd"):
             return []
@@ -301,7 +290,6 @@ class SpcOverlay(QObject):
         return out
 
     def prob_line_at(self, x, y, tol, view=None):
-        """The probability contour (shown product) under a point, highest first, or None."""
         view = view or self._view
         if view is None or not self._on("spc_outlook") or self.product() == "cat":
             return None
@@ -311,7 +299,6 @@ class SpcOverlay(QObject):
         return None
 
     def outlook_line_at(self, x, y, tol, view=None):
-        """The outlook category whose outline is under a point (the highest), or None."""
         view = view or self._view
         if view is None or not self._on("spc_outlook") or self.product() != "cat":
             return None
@@ -325,7 +312,6 @@ class SpcOverlay(QObject):
         return hit["threshold"] if hit else None
 
     def hover(self, x, y, tol, view=None):
-        """Text for the outline under the mouse (like warnings: only on the line, not inside)."""
         view = view or self._view
         if view is None:
             return None

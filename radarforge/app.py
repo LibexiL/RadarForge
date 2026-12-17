@@ -1,4 +1,3 @@
-"""Application entry point."""
 from __future__ import annotations
 
 import argparse
@@ -7,14 +6,6 @@ import sys
 
 
 class _Tee:
-    """Copies everything written to stderr (ours and Qt's) into a log file.
-
-    It works at the file-descriptor level from a reader thread, so Qt never has to
-    call back into Python (a Python Qt message handler can deadlock with some
-    drivers). Repeated lines are shown once, and lines that mean OpenGL output
-    can't reach the screen are counted.
-    """
-
     def __init__(self, log_path, markers, append=False):
         import threading
         self.markers = markers
@@ -35,10 +26,9 @@ class _Tee:
             self._r = r
             threading.Thread(target=self._pump, name="rf-stderr", daemon=True).start()
         except OSError:
-            self.real = None          # no usable stderr (started from a menu): nothing to copy
+            self.real = None
 
     def close(self):
-        """Give stderr back to the terminal (before the program re-executes itself)."""
         import time
         try:
             sys.stderr.flush()
@@ -92,8 +82,6 @@ class _Tee:
 
 
 def check_components() -> list:
-    """[(name, ok, message)] for each optional component (lightning files, MRMS decoding, sounds, MP4, soundings,
-    model maps)."""
     results = []
 
     def check(name, fn):
@@ -161,7 +149,6 @@ def check_components() -> list:
 
 
 def self_check() -> int:
-    """Prints whether each optional component works (used to test the installers). Exit code 1 on failure."""
     results = check_components()
     for name, ok, msg in results:
         print(f"{'OK  ' if ok else 'FAIL'} {name}: {msg}", flush=True)
@@ -188,20 +175,19 @@ def main(argv=None):
     if args.check:
         return self_check()
     from . import updater
-    updater.remember_environment()           # before the OpenGL set-up changes it (updates restart with this)
+    updater.remember_environment()
     from .data.level2 import limit_malloc_arenas
-    limit_malloc_arenas()                    # before any thread starts (Linux: far less memory held by threads)
+    limit_malloc_arenas()
 
     from . import gl_setup
     from .config import LOG_FILE, Settings, ensure_dirs
     ensure_dirs()
-    # started without a console (Windows Start Menu shortcut / pythonw): there is no stdout/stderr
     for name in ("stdout", "stderr"):
         if getattr(sys, name) is None:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
     tee = _Tee(LOG_FILE, gl_setup.FAILURE_MARKERS, append=gl_setup.ENV_ATTEMPT in os.environ)
     if getattr(tee, "real", None) is None and tee.log is not None:
-        sys.stderr = tee.log               # no console at all: send our messages to the log
+        sys.stderr = tee.log
     import datetime
     import faulthandler
     print(f"==== RadarForge start {datetime.datetime.now():%Y-%m-%d %H:%M:%S}  python {sys.version.split()[0]}  "
@@ -241,11 +227,8 @@ def main(argv=None):
     from PySide6.QtGui import QSurfaceFormat
     from PySide6.QtWidgets import QApplication, QMessageBox
 
-    # The context format and context sharing must be set up *before* the QApplication exists:
-    # NVIDIA's GLX driver otherwise can't make Qt's window compositor current (black map).
     QSurfaceFormat.setDefaultFormat(gl_setup.make_format(kind))
     QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
-    # the map and 3-D view are native windows; don't turn their neighbours into native windows too
     QApplication.setAttribute(Qt.AA_DontCreateNativeWidgetSiblings)
 
     app = QApplication(sys.argv[:1])
@@ -257,21 +240,18 @@ def main(argv=None):
     if icon.exists():
         app.setWindowIcon(QIcon(str(icon)))
     if sys.platform == "win32":
-        try:                               # own taskbar group + icon instead of Python's
+        try:
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RadarForge.Viewer")
         except Exception:
             pass
 
-    # Ctrl+C / kill in a terminal: close cleanly (Qt otherwise ignores them)
     import signal
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
             signal.signal(sig, lambda *_: app.quit())
         except (ValueError, OSError):
             pass
-    # Heartbeat: lets Python run signal handlers while Qt is idle, and re-arms a watchdog that
-    # writes every thread's stack to the log if the window ever stops responding for 10 s.
     def heartbeat():
         if tee.log is not None:
             faulthandler.dump_traceback_later(10, repeat=False, file=tee.log)
@@ -308,18 +288,17 @@ def main(argv=None):
         settings["layout"] = args.layout
     apply_dark_theme(app)
     tee.gl_failures = 0
-    tee.counting = True              # only count problems from the real window onwards
+    tee.counting = True
     win = MainWindow(settings)
     win.show()
     from .products import _lazy
     QTimer.singleShot(1500, lambda: threading.Thread(target=_lazy.warm, name="warm-imports", daemon=True).start())
-    if f"qtmsg:{key}:{kind}" in simulated:        # testing: pretend the driver complained
+    if f"qtmsg:{key}:{kind}" in simulated:
         from PySide6.QtCore import qWarning
         for ms in (300, 400, 500):
             QTimer.singleShot(ms, lambda: qWarning("QRhiGles2: Failed to make context current. "
                                                    "Expect bad things to happen."))
 
-    # ---- confirm the real window can draw and show; otherwise move on to the next attempt
     checks = {"n": 0}
 
     def verify():
@@ -332,8 +311,6 @@ def main(argv=None):
             if gl_setup.is_software(win.view.gl_info) and not key.endswith("software"):
                 win.show_gl_warning("Software OpenGL (llvmpipe) is in use, so drawing is slow. "
                                     "Check your graphics driver, then run: radarforge --gl-reset")
-            # remember hardware setups; software rendering is never remembered, so a fixed
-            # driver gets picked up again automatically
             remember = None if (key == "native" or key.endswith("software")) else key
             if settings["gl_platform"] != remember or settings["gl_format"] != kind:
                 settings["gl_platform"] = remember
@@ -356,17 +333,15 @@ def main(argv=None):
     elif not args.no_live and settings["start_live"]:
         QTimer.singleShot(200, win.start_live)
     if settings["show_welcome"]:
-        QTimer.singleShot(900, win.show_welcome)      # a new install: the Getting started page, once
+        QTimer.singleShot(900, win.show_welcome)
     rc = app.exec()
-    failed = updater.start_pending()  # an update's installer or the restarted program, once the window has closed
+    failed = updater.start_pending()
     if failed:
         QMessageBox.critical(None, "RadarForge update", "The update could not be started:\n\n" + "\n".join(
             f"{cmd if isinstance(cmd, str) else cmd[0]}\n{err}" for cmd, err in failed) +
             "\n\nStart RadarForge again and use Help → Check for updates…, or download the new version from "
             + updater.RELEASES_PAGE)
     faulthandler.cancel_dump_traceback_later()
-    # settings are saved by now; a download still running (up to a minute's timeout) must not keep the
-    # program alive after its window has closed
     import threading
     busy = [t for t in threading.enumerate() if t is not threading.main_thread() and t.is_alive() and not t.daemon]
     if busy:

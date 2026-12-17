@@ -1,10 +1,3 @@
-"""Region-based Doppler velocity dealiasing.
-
-Same idea as Py-ART's region based method: split the Nyquist interval into
-sub-intervals, label connected regions inside each, then repeatedly merge the
-pair of regions sharing the longest boundary, unfolding the smaller one by the
-integer number of Nyquist intervals that best matches the boundary.
-"""
 from __future__ import annotations
 
 import heapq
@@ -43,7 +36,6 @@ def dealias_region(vel: np.ndarray, nyq: float, splits: int = 3,
     if nreg <= 1:
         return v.copy()
 
-    # --- union regions that touch across the 0/360 seam (same bin => same region)
     parent = np.arange(nreg + 1)
 
     def find(a):
@@ -102,7 +94,6 @@ def dealias_region(vel: np.ndarray, nyq: float, splits: int = 3,
         e = adj.get(a, {}).get(b2)
         if e is None or e[1] != -negc:
             continue
-        # a <-> b2 : e[0] = sum(v_a - v_b2)
         if sizes[a] >= sizes[b2]:
             big, small, s = a, b2, e[0]
         else:

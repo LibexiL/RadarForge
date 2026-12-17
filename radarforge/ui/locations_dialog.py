@@ -1,4 +1,3 @@
-"""Saved locations and their alert rules."""
 from __future__ import annotations
 
 import copy

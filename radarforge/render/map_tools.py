@@ -1,6 +1,3 @@
-"""The map's mouse tools: 3-D boxes, cross-section and measure lines, the storm track cone and the pen.
-
-(Part of the map view, RadarView in glview.py.)"""
 from __future__ import annotations
 
 import math
@@ -80,7 +77,6 @@ class MapToolsMixin:
         self.update_cursor()
 
     def set_track(self, a, b=None):
-        """Places the storm at a (km); b defaults to where the storm motion takes it."""
         if b is None:
             b = self.track_default_fn(a[0], a[1], self.track_minutes) if self.track_default_fn else (a[0] + 30, a[1] + 15)
         start = self.track_time_fn() if self.track_time_fn else None
@@ -102,7 +98,6 @@ class MapToolsMixin:
             self._track_update()
 
     def track_motion(self):
-        """(km/h, heading degrees) of the track, or None."""
         t = self.track
         if t is None:
             return None
@@ -125,7 +120,6 @@ class MapToolsMixin:
         return None
 
     def _track_cone(self):
-        """The hand-placed track as a cone (from the storm at A, moving to B in track_minutes)."""
         t = self.track
         if t is None or self.track_minutes <= 0:
             return None

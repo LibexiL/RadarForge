@@ -1,25 +1,18 @@
-"""Storm track cones: where a storm is headed over the next hour, as a widening fan with a line and a clock
-time every quarter hour, the towns inside it with their arrival times, and how to draw it.
-
-Used for the automatic tracks (the NWS storm-cell tracking product, NST: each cell's forecast positions) and
-for the storm track the user places by hand. Positions are km east / north of the radar; times are minutes
-from the scan."""
 from __future__ import annotations
 
 import math
 from datetime import datetime, timedelta
 
-HALF_ANGLE = 20.0        # degrees each side of the motion: how far a storm's path can wander in an hour
+HALF_ANGLE = 20.0
 START_KM = 3.0           # half-width of the cone at the storm itself
-STRONG_DBZ = 50.0        # storms at least this strong get a cone; weaker cells just a thin track
-MIN_KMH = 8.0            # slower than this, a storm has no meaningful direction: no cone
+STRONG_DBZ = 50.0
+MIN_KMH = 8.0
 MARK_MIN = 15            # a cross line every quarter hour
-FIRST_MARK_MIN = 6       # the first one at least this far ahead (one at +2 min would sit on the storm)
-SPAN_MIN = 66            # the cone ends at the last quarter hour within this
+FIRST_MARK_MIN = 6
+SPAN_MIN = 66
 
 
 def motion(fcst) -> tuple | None:
-    """(u, v) km per minute from NST forecast positions 15 minutes apart (the first is the storm now)."""
     if not fcst or len(fcst) < 2:
         return None
     (x0, y0), (x1, y1) = fcst[0], fcst[-1]
@@ -50,7 +43,6 @@ def speed_text(kmh: float, units: str = "mi") -> str:
 
 
 def marks(start: datetime) -> list:
-    """Minutes from [start] to each quarter hour on the clock the cone marks (about the next hour)."""
     first = start + timedelta(minutes=FIRST_MARK_MIN)
     q = first.replace(second=0, microsecond=0)
     q += timedelta(minutes=(-q.minute) % MARK_MIN)
@@ -68,8 +60,6 @@ def half_width(s_km: float) -> float:
 
 
 class Cone:
-    """The fan for a storm at (x0, y0) moving (u, v) km/min, out to [minutes]."""
-
     def __init__(self, x0, y0, u, v, minutes: float, mark_minutes=()):
         self.x0, self.y0, self.u, self.v = float(x0), float(y0), float(u), float(v)
         self.minutes = float(minutes)
@@ -84,7 +74,6 @@ class Cone:
         return (self.x0 + self.dx * s - self.dy * t, self.y0 + self.dy * s + self.dx * t)
 
     def outline(self, arc_steps: int = 18) -> list:
-        """Closed outline: down the left edge, round the far arc (centred on the storm), back up the right."""
         L = self.length
         w = half_width(L)
         R = math.hypot(L, w)
@@ -97,7 +86,6 @@ class Cone:
         return pts
 
     def chords(self) -> list:
-        """(minutes, left end, right end, centre) of the cross line at each mark (the last is the far arc)."""
         out = []
         for m in self.mark_minutes:
             s = self.kmpm * m
@@ -121,15 +109,12 @@ class Cone:
             abs(t) <= half_width(s)
 
     def near_centre(self, x, y, tol_km) -> bool:
-        """Whether (x, y) is within tol_km of the centre line (what a click on a cone has to hit, so the warning
-        it usually sits in can still be clicked everywhere else)."""
         qx, qy = x - self.x0, y - self.y0
         L = math.hypot(self.length, half_width(self.length))
         s = min(max(qx * self.dx + qy * self.dy, 0.0), L)
         return math.hypot(qx - self.dx * s, qy - self.dy * s) <= tol_km
 
     def towns(self, city_xy, city_pop, city_name, min_pop: int = 1000, limit: int = 12) -> list:
-        """Towns inside the cone: [(name, minutes, x, y)] soonest first, each name once."""
         if city_xy is None or len(city_xy) == 0 or self.kmpm <= 0:
             return []
         import numpy as np
@@ -155,7 +140,6 @@ class Cone:
 
 
 def cone_for(x0, y0, uv, start: datetime) -> Cone | None:
-    """The cone for a storm now at (x0, y0) moving uv (km/min), with quarter-hour marks from [start]."""
     if uv is None or speed_kmh(*uv) < MIN_KMH:
         return None
     mk = marks(start)
@@ -167,8 +151,6 @@ def cone_for(x0, y0, uv, start: datetime) -> Cone | None:
 # --------------------------------------------------------------------------- drawing (Qt)
 def paint(painter, to_screen, cone: Cone, start: datetime, label_fn, halo_text, font, edge=None, fill=None,
           labels: bool = True):
-    """Draws [cone]: its outline, the centre line, a cross line and a clock time every quarter hour.
-    to_screen(x, y) -> (sx, sy); label_fn(datetime) -> '2:30 PM'; halo_text(painter, x, y, text, colour, font)."""
     from PySide6.QtCore import QPointF, Qt
     from PySide6.QtGui import QColor, QFontMetricsF, QPen, QPolygonF
 
@@ -178,7 +160,7 @@ def paint(painter, to_screen, cone: Cone, start: datetime, label_fn, halo_text, 
     def P(xy):
         return QPointF(*to_screen(*xy))
     poly = QPolygonF([P(p) for p in cone.outline()])
-    if fill is not None:                       # (an outline by default: the radar shows through)
+    if fill is not None:
         painter.setPen(Qt.NoPen)
         painter.setBrush(fill)
         painter.drawPolygon(poly)
@@ -197,7 +179,6 @@ def paint(painter, to_screen, cone: Cone, start: datetime, label_fn, halo_text, 
     line(a, b, 1.8)
     span = math.hypot(b.x() - a.x(), b.y() - a.y())
     chords = cone.chords()
-    # times where there's room: every mark, every other one (always the last), or just the last
     gap = span / max(1, len(chords))
     every = 1 if gap >= 46 else 2 if gap >= 24 else len(chords)
     fm = QFontMetricsF(font)

@@ -1,5 +1,3 @@
-"""Parsing for the live feeds: Spotter Network chasers and reports, local storm report types,
-SPC day 1 outlook and mesoscale discussions, plus the storm-track maths. No Qt here."""
 from __future__ import annotations
 
 import math
@@ -36,8 +34,6 @@ def outlook_page(day: int) -> str:
 
 
 def graphic_urls(page_html: str, page_url: str, token: str, limit: int = 3) -> list:
-    """The product's own pictures on an SPC page: images whose file name holds [token] (e.g. "mcd2430",
-    "ww0701", "day1otlk"), in page order, without print versions or thumbnails, at most [limit]."""
     from urllib.parse import urljoin
     out = []
     for m in _IMG.finditer(page_html or ""):
@@ -53,8 +49,6 @@ def graphic_urls(page_html: str, page_url: str, token: str, limit: int = 3) -> l
 
 
 def fetch_graphics(page_url: str, token: str, fallbacks=(), limit: int = 3, session=None) -> list:
-    """[(url, image bytes)] for a product's pictures: found on its page, else the usual file names
-    ([fallbacks], relative to the page). Raises when none could be downloaded."""
     import requests
     from urllib.parse import urljoin
     get = (session or requests).get
@@ -111,7 +105,6 @@ def _fields(s: str) -> list:
 
 
 def placefile_objects(text: str) -> tuple:
-    """(icon files {n: url}, [(lat, lon, [(angle, file, index, hover)], [texts])]) from a placefile."""
     files, objs = {}, []
     cur = None
     for raw in text.splitlines():
@@ -181,8 +174,6 @@ def _sn_time(s):
 
 
 def parse_chasers(text: str) -> list:
-    """Spotter Network positions: dicts with name, label, lat, lon, time, heading (None = stationary), info.
-    Phone numbers and e-mail addresses in the feed are not kept."""
     files, objs = placefile_objects(text)
     out = []
     for lat, lon, icons, texts in objs:
@@ -217,7 +208,6 @@ def parse_chasers(text: str) -> list:
 
 
 # --------------------------------------------------------------------------- storm report types
-#   kind: (letter, rgb, label, filter group)
 REPORT_KINDS = {
     "tornado": ("T", (255, 40, 40), "Tornado", "tornado"),
     "funnel": ("FC", (255, 150, 150), "Funnel cloud", "tornado"),
@@ -266,7 +256,6 @@ def report_kind(type_text: str) -> str:
 
 
 def snow_inches(r) -> float | None:
-    """A snow report's total in inches (None when it has none)."""
     if r.get("kind") != "snow":
         return None
     try:
@@ -278,7 +267,6 @@ def snow_inches(r) -> float | None:
 
 
 def parse_lsr(js: dict) -> list:
-    """IEM lsr.geojson -> report dicts (lat, lon, type, kind, hover, time, source)."""
     out = []
     for f in js.get("features", []):
         p = f.get("properties") or {}
@@ -307,7 +295,6 @@ def parse_sn_reports(text: str) -> list:
         lines = [l.strip() for l in hover.split("\n") if l.strip()]
         if not lines:
             continue
-        # the type line decides; the reporter's name and notes only when it doesn't say
         body = [l for l in lines if not l.lower().startswith(("reported by", "reporter"))]
         type_line = next((l for l in body if not _SN_TIME.search(l) and not l.lower().startswith(("notes", "note:"))), "")
         kind = report_kind(type_line)
@@ -322,13 +309,11 @@ def parse_sn_reports(text: str) -> list:
 # --------------------------------------------------------------------------- SPC
 CATEGORIES = ("TSTM", "MRGL", "SLGT", "ENH", "MDT", "HIGH")
 CAT_RGB = {"TSTM": (193, 233, 193), "MRGL": (102, 163, 102), "SLGT": (255, 224, 102), "ENH": (255, 163, 102),
-           "MDT": (224, 102, 102), "HIGH": (238, 153, 238)}     # SPC's fill colours (they read on a dark map)
+           "MDT": (224, 102, 102), "HIGH": (238, 153, 238)}
 CAT_NAME = {"TSTM": "General thunderstorms", "MRGL": "Marginal risk (1 of 5)", "SLGT": "Slight risk (2 of 5)",
             "ENH": "Enhanced risk (3 of 5)", "MDT": "Moderate risk (4 of 5)", "HIGH": "High risk (5 of 5)"}
 MCD_RGB = (79, 143, 255)
 
-# outlook products: the categorical risk, or one hazard's probabilities (day 1 and 2: tornado / wind / hail;
-# day 3: any severe weather)
 OUTLOOK_PRODUCTS = {"cat": "Categorical", "tornado": "Tornado", "wind": "Wind", "hail": "Hail", "any": "Any severe"}
 PRODUCT_CATEGORY = {"tornado": ("TORNADO",), "wind": ("WIND",), "hail": ("HAIL",),
                     "any": ("ANY SEVERE", "ANYSEVERE", "PROBABILISTIC")}
@@ -352,7 +337,6 @@ def prob_value(threshold: str):
 
 
 def prob_rgb(product: str, threshold: str) -> tuple:
-    """Line colour for a probability contour (tornado has its own scale with 2 % and 10 %)."""
     v = prob_value(threshold)
     if v is None:
         return (20, 20, 20)
@@ -365,9 +349,6 @@ def prob_rgb(product: str, threshold: str) -> tuple:
 
 
 def outlook_requests(now: datetime, limit: int = 4) -> list:
-    """(valid date, cycle) of the day 1 outlooks that may be the newest at `now`, newest first.
-    Day 1 is issued at 06, 13, 16:30, 20 and 01 UTC (01 UTC belongs to the previous day's date);
-    each is tried 45 minutes early because SPC often issues ahead of time."""
     now = now.astimezone(timezone.utc)
     cands = []
     for back in (0, 1):
@@ -384,8 +365,6 @@ DAY_CYCLES = {2: (17, 6, 7, 1), 3: (20, 19, 8, 7)}
 
 
 def outlook_requests_ahead(now: datetime, day: int) -> list:
-    """(valid date, cycle) to try for the day 2 or day 3 outlook, newest first. IEM files them under the
-    date they cover; the date flips with the 06 UTC day 1 issuance."""
     now = now.astimezone(timezone.utc)
     base = now.date() if now.hour >= 6 else now.date() - timedelta(days=1)
     out = []
@@ -396,7 +375,6 @@ def outlook_requests_ahead(now: datetime, day: int) -> list:
 
 
 def _rings(geom: dict) -> list:
-    """All rings (outer and holes) of a Polygon / MultiPolygon as lists of (lon, lat)."""
     t = (geom or {}).get("type")
     c = (geom or {}).get("coordinates") or []
     polys = [c] if t == "Polygon" else c if t == "MultiPolygon" else []
@@ -410,7 +388,6 @@ def _rings(geom: dict) -> list:
 
 
 def rings_contain(rings: list, lat: float, lon: float) -> bool:
-    """Even-odd point in polygon over every ring (so holes and multi-part shapes work)."""
     inside = False
     for r in rings:
         n = len(r)
@@ -425,7 +402,6 @@ def rings_contain(rings: list, lat: float, lon: float) -> bool:
 
 
 def parse_outlook(js: dict) -> list:
-    """Outlook areas: dicts with category (CATEGORICAL / TORNADO / WIND / HAIL), threshold, rings, issue, expire."""
     out = []
     for f in js.get("features", []):
         p = f.get("properties") or {}
@@ -462,7 +438,6 @@ def prob_text(threshold: str) -> str:
 
 
 def outlook_at(areas: list, lat: float, lon: float) -> dict | None:
-    """Category and probabilities at a point: {cat, tornado, wind, hail, sig: set, expire} or None."""
     hits = [a for a in areas if rings_contain(a["rings"], lat, lon)]
     cats = [a for a in hits if a["category"] == "CATEGORICAL" and a["threshold"] in CATEGORIES]
     if not cats:
@@ -483,7 +458,7 @@ def outlook_at(areas: list, lat: float, lon: float) -> dict | None:
                     pass
         res[key.lower()] = max(vals) if vals else None
     anys = []
-    for a in hits:                      # day 3 (and day 4-8) give one "any severe" probability
+    for a in hits:
         if a["category"] in ("ANY SEVERE", "ANYSEVERE", "PROBABILISTIC"):
             if a["threshold"] == "SIGN":
                 res["sig"].add("ANY")
@@ -499,8 +474,6 @@ def outlook_at(areas: list, lat: float, lon: float) -> dict | None:
 # --------------------------------------------------------------------------- storm track
 def track_etas(a, b, minutes: float, city_xy, city_pop, city_name, half_width_km: float = 10.0,
                min_pop: int = 2000, limit: int = 12) -> list:
-    """Towns within half_width_km of the track from a to b (km), reached within `minutes`:
-    [(name, minutes, x, y)] soonest first, each name once."""
     if city_xy is None or len(city_xy) == 0:
         return []
     ax, ay = a
@@ -530,7 +503,6 @@ def track_etas(a, b, minutes: float, city_xy, city_pop, city_name, half_width_km
 
 
 def eta_at(a, b, minutes: float, p, half_width_km: float = 10.0):
-    """Minutes until the track reaches point p (km), or None when it's off the corridor (or past 3x the arrow)."""
     dx, dy = b[0] - a[0], b[1] - a[1]
     length = math.hypot(dx, dy)
     if length < 0.5:
@@ -560,7 +532,6 @@ def local_hm(t: datetime) -> str:
 
 
 def vtec_key(vtec: str) -> tuple:
-    """('CON', 'KOUN.TO.W.0042') from a VTEC string, or ('', '')."""
     m = re.search(r"/[OTEX]\.([A-Z]{3})\.([A-Z]{4})\.([A-Z]{2})\.([A-Z])\.(\d{4})\.", vtec or "")
     if not m:
         return "", ""

@@ -1,10 +1,3 @@
-"""Anonymous access to the NOAA/Unidata NEXRAD buckets on AWS S3.
-
-Buckets (verified 2026):
-  unidata-nexrad-level2         YYYY/MM/DD/SITE/SITEYYYYMMDD_HHMMSS_V06
-  unidata-nexrad-level2-chunks  SITE/<volume 1-999>/YYYYMMDD-HHMMSS-<nnn>-<S|I|E>
-  unidata-nexrad-level3         SSS_PPP_YYYY_MM_DD_HH_MM_SS  (flat)
-"""
 from __future__ import annotations
 
 import os
@@ -31,8 +24,6 @@ _local = threading.local()
 
 
 def make_session(pool_maxsize: int = 16) -> requests.Session:
-    """A session with our User-Agent, retries for dropped connections and S3's 500/503s, and a pool of
-    kept-alive connections (urllib3's pool is safe to share between threads)."""
     s = requests.Session()
     s.headers["User-Agent"] = USER_AGENT
     from urllib3.util.retry import Retry
@@ -53,7 +44,6 @@ def session() -> requests.Session:
 
 
 def friendly_error(exc) -> str:
-    """A short, readable reason for a failed request (for the status bar), instead of urllib3's essay."""
     host = ""
     url = (getattr(getattr(exc, "request", None), "url", None) or
            getattr(getattr(exc, "response", None), "url", None) or "")
@@ -93,7 +83,6 @@ class S3Object:
 def list_objects(bucket: str, prefix: str = "", delimiter: str | None = None,
                  max_keys: int = 1000, start_after: str | None = None,
                  max_pages: int = 20) -> tuple[list, list]:
-    """ListObjectsV2. Returns (objects, common_prefixes)."""
     objs, prefixes = [], []
     token = None
     for _ in range(max_pages):
@@ -129,7 +118,7 @@ def fetch(bucket: str, key: str, cache: bool = True, timeout: float = 60) -> byt
     r.raise_for_status()
     data = r.content
     if cache:
-        for _attempt in range(2):          # the folder may vanish under us (cache tidy-up): make it again once
+        for _attempt in range(2):
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.part")
@@ -146,15 +135,10 @@ def cached_path(bucket: str, key: str) -> Path:
 
 
 class Cancelled(Exception):
-    """A download stopped because it was no longer wanted (another radar was chosen)."""
+    pass
 
 
 def fetch_file(bucket: str, key: str, timeout: float = 60, cancelled=None, progress=None) -> Path:
-    """Downloads an object into the cache (streamed straight to disk, never held whole in memory) and returns
-    its path; a file already cached isn't read at all. `cancelled()` (optional) is checked as the data comes
-    in, so a download nobody wants any more stops part-way and frees the connection. `progress(part_path,
-    bytes_so_far, total_bytes)` (optional; total -1 when unknown) is called as the data lands, with the part
-    written out, so the beginning of the file can be used before the end has arrived."""
     path = cached_path(bucket, key)
     try:
         if path.stat().st_size > 0:
@@ -167,7 +151,7 @@ def fetch_file(bucket: str, key: str, timeout: float = 60, cancelled=None, progr
     try:
         r.raise_for_status()
         tmp = None
-        for _attempt in range(2):          # the folder may vanish under us (cache tidy-up): make it again once
+        for _attempt in range(2):
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.part")
@@ -175,7 +159,7 @@ def fetch_file(bucket: str, key: str, timeout: float = 60, cancelled=None, progr
                 break
             except OSError:
                 tmp = None
-        if tmp is None:                    # the cache can't be written (disk full?): a private temporary copy
+        if tmp is None:
             import tempfile
             fd, name = tempfile.mkstemp(prefix="rf_", suffix="_" + key.rsplit("/", 1)[-1])
             tmp, path, fh = Path(name), None, os.fdopen(fd, "wb")
@@ -207,15 +191,12 @@ def fetch_file(bucket: str, key: str, timeout: float = 60, cancelled=None, progr
 
 def fetch_range(bucket: str, key: str, start: int, end: int | None, part: Path, cancelled=None,
                 progress=None, timeout: float = 60) -> int:
-    """Downloads bytes [start, end] (end None: to the end) of an object onto the end of [part] (start 0:
-    a fresh file), streamed. Returns the number of bytes written. `cancelled()` and `progress(part,
-    bytes_in_file, total_bytes)` as in fetch_file."""
     if cancelled is not None and cancelled():
         raise Cancelled(key)
     rng = f"bytes={start}-" + ("" if end is None else str(end))
     r = session().get(f"{bucket_url(bucket)}/{key}", timeout=timeout, stream=True, headers={"Range": rng})
     try:
-        if r.status_code == 416:                 # nothing there (the file is shorter than start)
+        if r.status_code == 416:
             return 0
         r.raise_for_status()
         total = -1
@@ -244,8 +225,6 @@ _chunk_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="rf-chunks") 
 
 
 def fetch_many(bucket: str, keys: list, cache: bool = False, timeout: float = 30, cancelled=None) -> list:
-    """Download several objects in parallel. Returns [(key, bytes or Exception)] in the order given.
-    `cancelled()` (optional) is checked before each download starts."""
     def one(k):
         if cancelled is not None and cancelled():
             return k, RuntimeError("cancelled")
@@ -257,8 +236,6 @@ def fetch_many(bucket: str, keys: list, cache: bool = False, timeout: float = 30
 
 
 def prune_cache(max_bytes: float = 3e9, max_age_days: float = 10.0) -> int:
-    """Delete downloaded radar files older than max_age_days, then the oldest until the cache is under
-    max_bytes. Returns the number of files removed. Safe to run in the background."""
     root = CACHE_DIR / "s3"
     if not root.exists():
         return 0
@@ -285,7 +262,7 @@ def prune_cache(max_bytes: float = 3e9, max_age_days: float = 10.0) -> int:
         except OSError:
             pass
     day_ago = time.time() - 86400
-    for dirpath, dirs, names in os.walk(root, topdown=False):      # tidy empty folders (not fresh ones)
+    for dirpath, dirs, names in os.walk(root, topdown=False):
         if not dirs and not names and Path(dirpath) != root:
             try:
                 if os.stat(dirpath).st_mtime < day_ago:
@@ -296,7 +273,6 @@ def prune_cache(max_bytes: float = 3e9, max_age_days: float = 10.0) -> int:
 
 
 # --------------------------------------------------------------------------- #
-# Level II archive
 # --------------------------------------------------------------------------- #
 _L2_RE = re.compile(r"([A-Z0-9]{4})(\d{8})_(\d{6})(_V\d\d)?(\.gz|\.bz2)?$")
 
@@ -339,7 +315,6 @@ def list_level2_range(site: str, start: datetime, end: datetime) -> list:
 
 
 def _list_level2_after(site: str, after: datetime) -> list:
-    """Archive files from [after] on (S3 lists only the keys after it: one small response, not the whole day)."""
     out = []
     d = after.date()
     end = datetime.now(timezone.utc).date()
@@ -359,7 +334,7 @@ def _list_level2_after(site: str, after: datetime) -> list:
     return out
 
 
-_latest_memo: dict = {}                # site -> (when, files): the newest volume and the loop share one listing
+_latest_memo: dict = {}
 _latest_lock = threading.Lock()
 
 
@@ -370,7 +345,6 @@ def latest_level2(site: str, count: int = 1) -> list:
         m = _latest_memo.get(site)
         if m is not None and time.time() - m[0] < 20 and len(m[1]) >= count:
             return m[1][-count:]
-    # just the last stretch of the day (volumes come every 4-10 minutes): far less to download than the whole day
     files = []
     try:
         files = _list_level2_after(site, now - timedelta(minutes=(count + 4) * 12))
@@ -391,7 +365,6 @@ def forget_listings():
 
 
 # --------------------------------------------------------------------------- #
-# Level III
 # --------------------------------------------------------------------------- #
 _L3_RE = re.compile(r"^([A-Z0-9]{3})_([A-Z0-9]{3})_(\d{4})_(\d\d)_(\d\d)_(\d\d)_(\d\d)_(\d\d)$")
 
@@ -405,7 +378,6 @@ class L3File:
 
 
 def l3_products(site3: str) -> list:
-    """Product codes the bucket holds for a site (one request)."""
     _, prefixes = list_objects(L3_BUCKET, f"{site3.upper()}_", delimiter="_")
     return sorted({p.split("_")[1] for p in prefixes if p.count("_") >= 2})
 
@@ -434,10 +406,9 @@ def list_level3_range(site3: str, product: str, start: datetime, end: datetime) 
 
 
 def level3_after(site3: str, product: str, after_key: str) -> list:
-    """Files newer than [after_key] (a cheap listing: S3 returns only the keys after it)."""
     now = datetime.now(timezone.utc)
     days = [now.date()]
-    if now.hour == 0 and now.minute < 20:          # just after midnight: yesterday's last ones can still arrive
+    if now.hour == 0 and now.minute < 20:
         days.insert(0, (now - timedelta(days=1)).date())
     out = []
     for day in days:
@@ -461,7 +432,6 @@ def latest_level3(site3: str, product: str, count: int = 1) -> list:
 
 
 # --------------------------------------------------------------------------- #
-# Real-time Level II chunks
 # --------------------------------------------------------------------------- #
 _CHUNK_RE = re.compile(r"/(\d+)/(\d{8}-\d{6})-(\d{3})-([SIE])$")
 
@@ -506,7 +476,7 @@ def chunk_volumes(site: str) -> list:
 
 
 _list_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="rf-list")    # listings side by side
-_last_volume: dict = {}                # site -> newest volume number seen (kept between runs)
+_last_volume: dict = {}
 _VOLS_FILE = CACHE_DIR / "live_volumes.json"
 
 
@@ -541,8 +511,6 @@ def _volume_stamp(site, n):
 
 
 def _near_volume(site, hint, now=None):
-    """The newest volume among hint .. hint+5 (the numbers it has moved on by since), checked side by side; None
-    when that can't be told from them (nothing there, the newest is the last checked, or it is old)."""
     cands = [(hint - 1 + k) % 999 + 1 for k in range(6)]
     stamps = list(_list_pool.map(lambda n: _volume_stamp(site, n), cands))
     best = max(range(len(cands)), key=lambda i: stamps[i])
@@ -555,8 +523,6 @@ def _near_volume(site, hint, now=None):
 
 
 def find_latest_volume(site: str, hint: int | None = None) -> int | None:
-    """The newest volume number. Starts next to the last one seen (one round of side-by-side listings), and
-    otherwise searches the circular numbering, 16 listings at a time."""
     site = site.upper()
     hint = hint or _last_volume.get(site)
     if hint:
@@ -577,9 +543,6 @@ def find_latest_volume(site: str, hint: int | None = None) -> int | None:
 
 
 def search_newest(nums: list, stamp_of, width: int = 16):
-    """The number with the newest stamp in a list sorted by number whose stamps rise and then drop once (the
-    numbering wraps). Each round looks at [width] numbers side by side and narrows to the stretch holding the
-    drop; a short stretch is read whole."""
     cache: dict = {}
 
     def get(idxs):
@@ -600,9 +563,7 @@ def search_newest(nums: list, stamp_of, width: int = 16):
         k = max(range(len(idxs)), key=lambda j: st[j])
         if not st[k]:
             return None
-        # the newest lies between the newest sample and the one after it
         lo, hi = idxs[k], (idxs[k + 1] if k + 1 < len(idxs) else idxs[k])
-    # neighbours (gaps and leftovers)
     st_best = get([best])[0]
     for j in ((best - 1) % len(nums), (best + 1) % len(nums)):
         if get([j])[0] > st_best:

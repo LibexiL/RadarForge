@@ -1,4 +1,3 @@
-"""Alert sound and desktop notifications (system tray balloon / notification centre)."""
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, QUrl, Signal
@@ -8,7 +7,7 @@ from ..features import alerts
 
 
 class Notifier(QObject):
-    clicked = Signal(object)          # the event whose desktop notification was clicked
+    clicked = Signal(object)
 
     def __init__(self, settings, window):
         super().__init__(window)
@@ -66,7 +65,6 @@ class Notifier(QObject):
         return True
 
     def notify(self, ev, sound=True):
-        """Sound and desktop notification for an alert. Returns True if a desktop notification was shown."""
         loc = ev["loc"]
         if sound and loc.get("sound", True):
             self.play()

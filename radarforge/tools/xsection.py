@@ -1,4 +1,3 @@
-"""Vertical cross-section window."""
 from __future__ import annotations
 
 import math
@@ -21,8 +20,6 @@ class _Sig(QObject):
 
 
 class _Job(QRunnable):
-    """Runs fn in the thread pool and emits the result through a long-lived relay object."""
-
     def __init__(self, fn, relay):
         super().__init__()
         self.fn = fn
@@ -251,7 +248,6 @@ class CrossSectionWindow(QWidget):
         self.setWindowTitle(t)          # the panel's tab follows the window title
 
     def on_closed(self):
-        """Called when the cross-section window is closed: forget the line."""
         self.line = None
         self.canvas.vals = None
         self.canvas.img = None

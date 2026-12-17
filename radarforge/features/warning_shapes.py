@@ -1,4 +1,3 @@
-"""Warning outlines: drawing a warning line, and merging county alerts into one outline (used by warnings.py)."""
 from __future__ import annotations
 
 
@@ -7,14 +6,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPen, QPolygonF
 
 
-
 def draw_line(painter, shape, rgb, width, kind, halo=True):
-    """A warning line: dark halo, the colour, then a black centre for "center" / "double"."""
     poly = isinstance(shape, QPolygonF)
     draw = painter.drawPolygon if poly else painter.drawLine
     args = (shape,) if poly else shape
     if poly:
-        painter.setBrush(Qt.NoBrush)          # an outline: never filled with whatever brush was set before
+        painter.setBrush(Qt.NoBrush)
     if halo:
         painter.setPen(QPen(QColor(0, 0, 0, 220), width + 2.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         draw(*args)
@@ -28,8 +25,6 @@ def draw_line(painter, shape, rgb, width, kind, halo=True):
 
 # --------------------------------------------------------------------------- county-based alerts, drawn fast
 def carry_geometry(old, new):
-    """Alerts fetched again come back as new objects: keep the projected outlines (and the merged county
-    outline, which takes a moment) of those whose shape hasn't changed."""
     prev = {a.uid: a for a in old or () if a.xy is not None}
     for a in new:
         o = prev.get(a.uid)
@@ -40,8 +35,6 @@ def carry_geometry(old, new):
 
 
 def qpath(polylines, close=False, winding=True):
-    """A QPainterPath from [N x 2 arrays] in one go (Qt's own serialised path format, filled from numpy) -
-    a hundred times quicker than adding the points one by one."""
     import struct
 
     from PySide6.QtCore import QByteArray, QDataStream
@@ -65,8 +58,6 @@ def qpath(polylines, close=False, winding=True):
 
 
 def snap(pl, tol):
-    """Points snapped to a [tol] grid with repeats dropped: detail no finer than a fraction of a pixel. Shared
-    county borders snap identically, so neighbours still meet exactly."""
     if tol <= 0 or len(pl) < 3:
         return pl
     q = np.round(np.asarray(pl, np.float64) / tol)
@@ -75,14 +66,12 @@ def snap(pl, tol):
 
 
 def outline_runs(rings):
-    """The outer edge of a group of county rings (km): the edges only one county has (borders between two
-    of its counties drop out), as runs of connected points."""
     rings = [np.asarray(r, np.float64) for r in rings if len(r) >= 3]
     if not rings:
         return []
     a = np.concatenate([r for r in rings])
     b = np.concatenate([np.roll(r, -1, axis=0) for r in rings])
-    qa = np.round(a * 1000.0).astype(np.int64)             # (to the metre: shared vertices match exactly)
+    qa = np.round(a * 1000.0).astype(np.int64)
     qb = np.round(b * 1000.0).astype(np.int64)
     swap = (qa[:, 0] > qb[:, 0]) | ((qa[:, 0] == qb[:, 0]) & (qa[:, 1] > qb[:, 1]))
     lo = np.where(swap[:, None], qb, qa)
@@ -102,7 +91,6 @@ def outline_runs(rings):
         if o.all():
             runs.append(np.vstack([r, r[:1]]))
             continue
-        # rotate so the ring starts at an inner edge, then cut it into runs of outer edges
         start = int(np.argmin(o))
         idx = (np.arange(n) + start) % n
         oo = o[idx]
@@ -122,11 +110,7 @@ def outline_runs(rings):
 
 
 def merged_outline(rings):
-    """The outline of a group of county rings (km) as one shape - Qt merges them exactly, so borders between
-    two of its counties go even where the two don't share every point - as [N x 2] rings."""
     try:
-        # (points within ~100 m snapped together first: closes the slivers the county map has between some
-        # neighbours, which would otherwise leave short stubs of border inside the area)
         path = qpath([snap(r, 0.1) for r in rings], close=True).simplified()
         out = []
         for poly in path.toSubpathPolygons():
@@ -139,12 +123,11 @@ def merged_outline(rings):
 
 
 def near_edge(x, y, poly, tol) -> bool:
-    """Whether (x, y) is within tol of a polygon's outline (poly: N x 2 array, km)."""
     xs, ys = poly[:, 0], poly[:, 1]
     if len(xs) < 2 or x < xs.min() - tol or x > xs.max() + tol or y < ys.min() - tol or y > ys.max() + tol:
         return False
     a = poly
-    b = np.roll(poly, -1, axis=0)                 # each vertex to the next (closes the ring)
+    b = np.roll(poly, -1, axis=0)
     ab = b - a
     ap = np.array([x, y]) - a
     den = (ab * ab).sum(1)

@@ -1,4 +1,3 @@
-"""My location (a marker set from the map's right-click menu – desktops have no GPS) and saved places."""
 from __future__ import annotations
 
 import math
@@ -30,7 +29,6 @@ class MyLocation:
         return float(x), float(y)
 
     def saved(self, view):
-        """[(x, y, loc)] of saved places with coordinates (not "My location")."""
         out = []
         for loc in self.settings["saved_locations"] or []:
             if loc.get("mine"):

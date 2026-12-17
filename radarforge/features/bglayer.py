@@ -1,4 +1,3 @@
-"""Base class for map layers whose data is downloaded in the background."""
 from __future__ import annotations
 
 import threading
@@ -12,8 +11,6 @@ UA = {"User-Agent": "RadarForge (NEXRAD viewer; github.com/LibexiL/RadarForge)"}
 
 
 class BackgroundLayer(QObject):
-    """Runs named download jobs on worker threads (one at a time per name), retries after a minute
-    on errors and re-runs each job after its period. Subclasses implement jobs() and paint()."""
     changed = Signal()
     status = Signal(str)
     title = "Layer"
@@ -26,14 +23,13 @@ class BackgroundLayer(QObject):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
         self._timer.start(tick_ms)
-        self.changed.connect(self._kick, Qt.QueuedConnection)     # a finished job may leave newer work
+        self.changed.connect(self._kick, Qt.QueuedConnection)
 
     def _kick(self):
         if not self._busy:
             self.refresh()
 
     def jobs(self):
-        """[(name, fn, period_s)] to run now; fn() runs on a worker thread and returns nothing."""
         return []
 
     def refresh(self, force=False):

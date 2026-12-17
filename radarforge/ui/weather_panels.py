@@ -1,5 +1,3 @@
-"""The Severe and Winter side panels: one place for everything about that kind of weather – a one-click setup,
-the radar layers it needs, and buttons that open its model maps."""
 from __future__ import annotations
 
 from .quick_panel import ChipPage, _chip, _setup_button
@@ -16,8 +14,6 @@ def _caption(lay, text):
 
 
 class SeverePanel(ChipPage):
-    """Severe weather: warnings and watches, storm reports and chasers, the SPC, storm tools and severe models."""
-
     def build(self, lay):
         m = self.main
         ov = m.overlay_acts
@@ -56,7 +52,6 @@ class SeverePanel(ChipPage):
         s.chip(ov.get("storm_tracks"), "Storm tracks", "Where each storm is headed (NWS storm cell tracking, NST): strong storms get a cone with times every 15 minutes; click one for the towns in its path")
         s.chip(ov.get("hail"), "Hail markers", "Level III hail index (NHI)")
         s.chip(ov.get("storm_flags"), "Storm flags", "Automatic flags for rotation, possible debris and hail")
-        # MRMS swaths: on / off chips (one MRMS product is shown at a time; Layers has the full choice)
         self._mrms_chips = {}
         for key, label, tip in (("rot60", "Rotation tracks", "MRMS rotation tracks over the last hour (a strong, "
                                                              "long track is a likely tornado path)"),
@@ -87,7 +82,6 @@ class SeverePanel(ChipPage):
                             "single maps use the model you last picked.")
 
     def sync_spc(self):
-        """Grey out the outlook products the shown day doesn't have (day 3: risk and any severe only)."""
         from PySide6.QtWidgets import QToolButton
         box = getattr(self, "_spc_box", None)
         if box is None:
@@ -117,8 +111,6 @@ class SeverePanel(ChipPage):
 
 
 class WinterPanel(ChipPage):
-    """Winter weather: precipitation type, the freezing line, snowfall, winter warnings and winter models."""
-
     def build(self, lay):
         m = self.main
         ov = m.overlay_acts

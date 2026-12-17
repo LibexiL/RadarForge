@@ -1,8 +1,3 @@
-"""Chip panels: Layers (general map layers) and the base for the Severe and Winter panels.
-
-Every chip mirrors the same action as its menu item, so the two never disagree. Sections fold away
-(remembered), and each header says how many of its switches are on.
-"""
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer
@@ -17,9 +12,6 @@ COLS = 3
 
 
 class _Chip(QToolButton):
-    """A chip that may be squeezed below its text width (Qt elides the text) instead of forcing the
-    panel to scroll sideways; the panel reflows to fewer columns long before that happens."""
-
     def minimumSizeHint(self):
         h = super().minimumSizeHint()
         return QSize(min(h.width(), 28), h.height())
@@ -46,8 +38,6 @@ def _button(text, fn, tip=""):
 
 
 class Section(QWidget):
-    """A foldable group: header (arrow, title, "n on") and a grid of controls."""
-
     def __init__(self, panel, key, title):
         super().__init__()
         self.panel, self.key, self.title = panel, key, title
@@ -67,8 +57,8 @@ class Section(QWidget):
         self.vbox.setContentsMargins(0, 2, 0, 6)
         self.vbox.setSpacing(M.ROW)
         lay.addWidget(self.body)
-        self._flow = None                 # the current line of chips (wraps like words)
-        self._items = []                  # ("cell" | "row" | "break", widget) in order
+        self._flow = None
+        self._items = []
         self.collapsed = key in (panel.main.settings["quick_collapsed"] or [])
         self.body.setVisible(not self.collapsed)
         self.update_header()
@@ -93,7 +83,6 @@ class Section(QWidget):
         self.vbox.addWidget(row)
 
     def reflow(self, cols):
-        """(Chips wrap by themselves now.)"""
         return
 
     def chip(self, action, text, tip=None):
@@ -138,7 +127,7 @@ class Section(QWidget):
 
     def segment(self, text, actions, labels):
         """Mutually exclusive chips mirroring radio actions."""
-        box, h = flow_box(4, 4)                       # (wraps when the drawer is narrow)
+        box, h = flow_box(4, 4)
         grp = QButtonGroup(box)
         grp.setExclusive(False)                      # the actions are the source of truth
         for a, lab in zip(actions, labels):
@@ -174,7 +163,6 @@ class Section(QWidget):
 
 
 def _setup_button(main, name, text):
-    """A wide, bold button that applies a preset (checked while that preset is the current one)."""
     act = main.preset_acts.get(name)
     b = QPushButton(text)
     b.setCheckable(True)
@@ -199,8 +187,6 @@ def _hint(text):
 
 
 class ChipPage(QWidget):
-    """A side panel made of foldable sections of chips that reflow to the panel's width (Layers, Severe, Winter)."""
-
     def __init__(self, main):
         super().__init__()
         self.main = main
@@ -214,7 +200,7 @@ class ChipPage(QWidget):
         sa = QScrollArea()
         sa.setWidgetResizable(True)
         sa.setFrameShape(QFrame.NoFrame)
-        sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)     # reflows to fit instead
+        sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         sa.setWidget(inner)
         self._scroll = sa
         sa.viewport().installEventFilter(self)
@@ -227,7 +213,6 @@ class ChipPage(QWidget):
         raise NotImplementedError
 
     def resync(self):
-        """Match every chip to its action (for changes made with the action's signals blocked)."""
         for sec in self.sections:
             for b, a in list(sec.chips) + list(getattr(sec, "seg_chips", [])):
                 if b.isChecked() != a.isChecked():
@@ -243,7 +228,6 @@ class ChipPage(QWidget):
         return sec
 
     def model_buttons(self, sec, sets, singles):
-        """Buttons that open the Models view on a set of maps (several panels) or on one field."""
         from ..features import models as M
         for label, fields, model, region, tip in sets:
             b = sec.button(label, lambda f=fields, mo=model, r=region: self.main.open_model_set(f, mo, r), tip)
@@ -280,9 +264,6 @@ class ChipPage(QWidget):
 
 
 class QuickPanel(ChipPage):
-    """The Layers panel: the map's general layers. Severe, winter and tropical weather each have their own panel
-    (the buttons at the top open them)."""
-
     def build(self, lay):
         m = self.main
         ov = m.overlay_acts
@@ -297,7 +278,6 @@ class QuickPanel(ChipPage):
             lay.addWidget(cb)
         lay.addSpacing(M.ROW)
 
-        # (warnings and watches: the Alerts page, and the switches at the top right)
 
         s = self.section("overlays", "Radar overlays")
         s.chip(ov.get("melting_layer"), "Melting layer", "Level III melting layer rings (N0M)")

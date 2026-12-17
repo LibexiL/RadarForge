@@ -1,8 +1,3 @@
-"""Turns frames into renderable polar images, with caching.
-
-Every panel ultimately draws a SweepImage: a (radials x gates) array of values
-in storage units plus the geometry needed to place each gate on the map.
-"""
 from __future__ import annotations
 
 import threading
@@ -36,7 +31,7 @@ def _ram_gb() -> float:
 class SweepImage:
     key: tuple
     product: str
-    values: np.ndarray            # float16/32 (nrad, ngates) storage units; NaN none; +inf RF
+    values: np.ndarray
     az: np.ndarray                # centre azimuths, ascending
     az_lo: np.ndarray
     az_hi: np.ndarray
@@ -52,7 +47,6 @@ class SweepImage:
 
     @property
     def nbytes(self):
-        """Memory this image holds (the texture copy made for the graphics card is short-lived and not counted)."""
         n = self.values.nbytes + self.az.nbytes * 3
         for k, v in self.extra.items():
             if k != "_gpu" and isinstance(v, np.ndarray):
@@ -64,8 +58,6 @@ class SweepImage:
         return self.first_gate + self.gate_spacing * (self.values.shape[1] - 0.5)
 
     def gpu_values(self):
-        """float16 texture data with sentinels (NaN -> -60000, RF -> 60000). Made off the UI thread and kept
-        until the texture is on the graphics card (the map then drops it, see RadarView._gpu_image)."""
         g = self.extra.get("_gpu")
         if g is None:
             v = self.values.astype(np.float32)
@@ -74,7 +66,6 @@ class SweepImage:
         return g
 
     def sample(self, az_deg: float, s_km: float):
-        """Value at azimuth / ground distance (None when outside)."""
         n = len(self.az)
         if n == 0:
             return None
@@ -91,11 +82,10 @@ class SweepImage:
         return None
 
 
-FULL_SWEEP = 0.97          # a sweep covering this much of the circle is complete (live sweeps grow radial by radial)
+FULL_SWEEP = 0.97
 
 
 def sweep_coverage(sw) -> float:
-    """How much of the circle a sweep covers (0 … 1)."""
     c = getattr(sw, "_rf_cov", None)
     if c is None:
         az = np.sort(np.asarray(sw.azimuths, np.float64))
@@ -109,7 +99,6 @@ def sweep_coverage(sw) -> float:
 
 
 def sweep_done(sw) -> bool:
-    """Whether a sweep is complete: live sweeps say so; for others, whether they cover the circle."""
     c = getattr(sw, "complete", None)
     return bool(c) if c is not None else sweep_coverage(sw) >= FULL_SWEEP
 
@@ -119,8 +108,6 @@ def image_coverage(img) -> float:
 
 
 def fill_partial(new, old):
-    """A sweep still coming in, drawn over the same tilt of the volume before: the new radials where they
-    have arrived, the old ones everywhere else (like the beam going round). [new] if they don't line up."""
     if old is None or len(old.az) == 0 or old.ground_range != new.ground_range or \
             abs(old.first_gate - new.first_gate) > 1e-3 or abs(old.gate_spacing - new.gate_spacing) > 1e-3:
         return new
@@ -169,7 +156,6 @@ def _bounds(az_sorted: np.ndarray, nominal: float):
 
 
 # --------------------------------------------------------------------------- #
-# tilts
 # --------------------------------------------------------------------------- #
 @dataclass
 class Scan:
@@ -189,8 +175,6 @@ class Tilt:
         return f"{self.elevation:.1f}°" + (f" ×{n}" if n > 1 else "")
 
     def sweep(self, moment: str):
-        """The latest complete scan's sweep of [moment] (e.g. the last SAILS cut); while a later cut of this
-        tilt is still coming in, the complete one before it; with none complete yet, the newest there is."""
         newest = None
         for sc in reversed(self.scans):          # latest scan first
             sw = sc.sweeps.get(moment)
@@ -234,7 +218,6 @@ def build_tilts(vol) -> list:
 
 
 # --------------------------------------------------------------------------- #
-# engine
 # --------------------------------------------------------------------------- #
 class ProductEngine:
     def __init__(self, settings):
@@ -246,8 +229,8 @@ class ProductEngine:
         self._tilt_cache: OrderedDict = OrderedDict()
         self._grid_cache: OrderedDict = OrderedDict()
         self._inflight: dict = {}
-        self._missing: OrderedDict = OrderedDict()   # keys known to have no image (product not in that volume)
-        self._tilt_meta: OrderedDict = OrderedDict()  # (uid, l2_rev) -> [(elevation, label)] (holds no data)
+        self._missing: OrderedDict = OrderedDict()
+        self._tilt_meta: OrderedDict = OrderedDict()
 
     # ---------------------------------------------------------------- cache
     def _get(self, key):
@@ -259,16 +242,11 @@ class ProductEngine:
 
     def _put(self, key, img):
         if img is None:
-            # remembered so a loop doesn't wait on (or keep remaking) a product this frame doesn't have
             with self._lock:
                 self._missing[key] = True
                 while len(self._missing) > 4000:
                     self._missing.popitem(last=False)
             return
-        # the setting (on a computer with under 8 GB, at most ~45 MB per GB, so a 4 GB laptop keeps ~180 MB),
-        # but never less than the loop on screen needs: frames x panels images of the size they really are
-        # (a full-resolution scan is over 5 MB; counting 3 MB made a 4-panel, 20-scan loop remake its images
-        # on every pass), up to a third of the computer's memory
         s = self.settings
         want = float(s["image_cache_mb"])
         ram = _ram_gb()
@@ -286,7 +264,7 @@ class ProductEngine:
             if self._cache.pop(key, None) is not None and old is not None:
                 self._bytes -= old
             self._cache[key] = img
-            self._sizes[key] = n                # what was counted in, so exactly that is counted out
+            self._sizes[key] = n
             self._bytes += n
             while self._bytes > budget and len(self._cache) > 8:
                 k, _ev = self._cache.popitem(last=False)
@@ -301,8 +279,6 @@ class ProductEngine:
             self._missing.clear()
 
     def forget_frames(self, frames):
-        """Drops cached images and tilt lists of frames that are gone (left the loop, another radar) and of
-        earlier revisions of the ones still here (a live volume that has grown since)."""
         cur = {f.uid: f.l2_rev for f in frames}
         with self._lock:
             for k in [k for k in self._cache if isinstance(k, tuple) and len(k) > 1 and isinstance(k[0], int)
@@ -322,7 +298,6 @@ class ProductEngine:
         return self._get(self._key(frame, pid, tilt_index))
 
     def known(self, frame, pid, tilt_index) -> bool:
-        """True once the image has been made, or found not to exist (never computes)."""
         key = self._key(frame, pid, tilt_index)
         with self._lock:
             return key in self._cache or key in self._missing
@@ -337,13 +312,9 @@ class ProductEngine:
         vol = frame.level2()
         t = build_tilts(vol) if vol is not None else []
         with self._lock:
-            # earlier revisions of this frame (a live volume growing chunk by chunk) are never shown again,
-            # and their tilts would keep those whole volumes alive
             for old in [o for o in self._tilt_cache if o[0] == frame.uid and o != k]:
                 self._tilt_cache.pop(old, None)
             self._tilt_cache[k] = t
-            # tilts hold their volume's sweeps: keep about as many as the volume cache, so a long loop doesn't
-            # keep every volume it has ever decoded (the elevations stay in _tilt_meta)
             from ..data.frames import VOLUMES
             while len(self._tilt_cache) > max(8, VOLUMES.capacity + 2):
                 self._tilt_cache.popitem(last=False)
@@ -353,7 +324,6 @@ class ProductEngine:
         return t
 
     def tilt_meta(self, frame):
-        """[(elevation, label)] of a frame's tilts once they are known, else None (never decodes)."""
         with self._lock:
             return self._tilt_meta.get((frame.uid, frame.l2_rev))
 
@@ -383,7 +353,6 @@ class ProductEngine:
                                                                         tilt_index)
         ti = tilt_index if p.tilted else -1
         if pid == "PTYPE":
-            # its own grid (the hour of the scan): another hour's grid, or the freezing line's, doesn't remake it
             from ..features import winter
             where = self._ptype_where(frame)
             token = winter.grid_token(where[0], where[1], frame.time) if where is not None else None
@@ -392,8 +361,6 @@ class ProductEngine:
 
     @staticmethod
     def _ptype_where(frame, vol=None):
-        """The radar's position for its precipitation-type grid: the site list's (as the map and the freezing
-        line use), else the scan's own."""
         from ..data.sites import get_site
         site = get_site(frame.site) if frame.site else None
         if site is not None:
@@ -405,8 +372,6 @@ class ProductEngine:
 
     # ---------------------------------------------------------------- main
     def image(self, frame, pid: str, tilt_index: int = 0, cache: bool = True):
-        """The image of one tilt. [cache]=False: made without keeping it (the 3-D view reads every tilt, and
-        would otherwise push the panels' images out of the cache)."""
         key = self._key(frame, pid, tilt_index)
         img = self._get(key)
         if img is not None:
@@ -416,7 +381,6 @@ class ProductEngine:
                 return None
         if not cache:
             return self._compute(frame, pid, tilt_index, key)
-        # single-flight so parallel requests don't duplicate heavy work
         with self._lock:
             ev = self._inflight.get(key)
             if ev is None:
@@ -432,8 +396,6 @@ class ProductEngine:
             img = self._compute(frame, pid, tilt_index, key)
             self._put(key, img)
             if pid == "PTYPE":
-                # its grid came in while it was made: kept under the key that now names that grid too (else the
-                # next look would make it again)
                 key2 = self._key(frame, pid, tilt_index)
                 if key2 != key:
                     self._put(key2, img)
@@ -513,7 +475,7 @@ class ProductEngine:
             m = sw.moments["VEL"]
             order = self._sorted_sweep(sw)[0]
             dv[m.raw[order] == 1] = RF
-            dv = dv.astype(np.float16)              # kept with the sweep: half the memory, plenty of precision
+            dv = dv.astype(np.float16)
             sw._rf_dealiased = (level, dv)
         return dv.astype(np.float32)
 
@@ -554,7 +516,6 @@ class ProductEngine:
                     out = azimuthal_shear(vf, az, rng, sw.nyquist, dealiased=use_d)
                 else:
                     out = radial_divergence(vf, m.gate_spacing, sw.nyquist, dealiased=use_d)
-                # suppress clear-air / weak-echo noise using the same sweep's reflectivity
                 if "REF" in sw.moments:
                     ref = self.moment_values(sw, "REF", rf=False)
                     mref = sw.moments["REF"]
@@ -577,7 +538,6 @@ class ProductEngine:
                 (vol.lat, vol.lon) if vol.lat is not None and vol.lon is not None else None)
             if where is not None:
                 try:
-                    # the scan's time (not the tilt's), as its cache key has it
                     t = (frame.time if frame is not None else None) or vol.start_time
                     grid = winter.surface_grid(where[0], where[1], t)
                 except Exception as exc:
@@ -700,7 +660,6 @@ class ProductEngine:
 
     # ---------------------------------------------------------------- sampling
     def tilt_sweeps(self, frame, pid, cache: bool = True):
-        """[(elevation, SweepImage)] for every tilt (for cross sections / 3D)."""
         out = []
         for i, t in enumerate(self.tilts(frame)):
             img = self.image(frame, pid, i, cache=cache)

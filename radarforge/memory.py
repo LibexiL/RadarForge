@@ -1,4 +1,3 @@
-"""How much memory RadarForge is using: this process plus its decoder processes (Settings → Performance)."""
 from __future__ import annotations
 
 import os
@@ -6,7 +5,6 @@ import sys
 
 
 def rss_bytes(pid: int | None = None) -> int:
-    """Resident memory of a process (this one by default), in bytes; 0 when it can't be read."""
     pid = pid or os.getpid()
     if sys.platform.startswith("linux"):
         try:
@@ -63,7 +61,6 @@ def decoder_pids() -> list:
 
 
 def usage() -> tuple:
-    """(bytes used by this process, [bytes used by each decoder process])."""
     return rss_bytes(), [rss_bytes(p) for p in decoder_pids()]
 
 

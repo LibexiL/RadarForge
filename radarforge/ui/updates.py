@@ -1,4 +1,3 @@
-"""Update check in the main window (status-bar button, Help → Check for updates…) and the update dialog."""
 from __future__ import annotations
 
 import os
@@ -18,9 +17,9 @@ ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 class _Relay(QObject):
-    checked = Signal(bool, object, str)        # manual, releases (or None), error
+    checked = Signal(bool, object, str)
     progress = Signal(object, object)          # bytes done, total
-    downloaded = Signal(object, str)           # path (or None), error ("cancelled" when stopped)
+    downloaded = Signal(object, str)
 
 
 def _downloads_dir() -> Path:
@@ -34,15 +33,13 @@ def _mb(n) -> str:
 
 
 class UpdatesMixin:
-    """Main-window part: automatic checks, the status-bar button, quitting so an update can install."""
-
     def _init_updates(self):
         self.install_info = updater.detect_install()
         self._upd = _Relay(self)
         self._upd.checked.connect(self._update_checked)
         self._upd_checking = False
-        self._upd_releases = None            # releases newer than this one, from the last check
-        self._upd_installed = ""             # a version installed in this session (it runs after a restart)
+        self._upd_releases = None
+        self._upd_installed = ""
         self._upd_dialog = None
         b = QToolButton()
         b.setProperty("role", "update")
@@ -61,7 +58,7 @@ class UpdatesMixin:
             QTimer.singleShot(20_000, self._auto_update_check)
             self._upd_timer = QTimer(self)
             self._upd_timer.timeout.connect(self._auto_update_check)
-            self._upd_timer.start(15 * 60_000)       # cheap when not due; keeps the hour-later retry on time
+            self._upd_timer.start(15 * 60_000)
 
     def _update_wanted(self, version) -> bool:
         return bool(version) and updater.is_newer(version) and version != (self.settings["update_skip"] or "")
@@ -113,7 +110,6 @@ class UpdatesMixin:
         waiting = bool(newer) and updater.plan(self.install_info, newer[0]).waiting
         s = self.settings
         s["update_latest"] = "" if waiting else latest
-        # the release's installer is still being built: look again in an hour instead of tomorrow
         s["update_last_check"] = time.time() - ((updater.CHECK_EVERY_S - updater.RETRY_S) if waiting else 0)
         s.save()
         if newer and not waiting and self._update_wanted(latest) and not self._upd_installed:
@@ -149,7 +145,6 @@ class UpdatesMixin:
         self.update_btn.setVisible(False)
 
     def _update_blocks_close(self) -> bool:
-        """True if the user chose not to quit because install.sh is still running (asked from closeEvent)."""
         d = self._upd_dialog
         if d is None or not d.installer_running():
             return False
@@ -160,7 +155,6 @@ class UpdatesMixin:
         return ans != QMessageBox.Yes
 
     def quit_for_update(self):
-        """Closes RadarForge (saving everything) so what run_after_exit queued can start."""
         self._status_msg("Closing RadarForge for the update…")
         self.close()
         QApplication.instance().quit()
@@ -324,7 +318,7 @@ class UpdateDialog(QDialog):
         if inst.kind == "appimage":
             if updater.appimage_writable(inst.path):
                 dest = updater.appimage_temp(inst.path)
-            else:                          # e.g. /opt: save it where the user can move it themselves
+            else:
                 dest = _downloads_dir() / a.name
                 self._fallback = True
         elif inst.kind == "portable":
@@ -375,7 +369,7 @@ class UpdateDialog(QDialog):
     def _downloaded(self, path, err):
         self.busy = None
         self.bar.setVisible(False)
-        if path and self._cancel:            # finished just as the user cancelled or closed the window
+        if path and self._cancel:
             if self.main.install_info.kind == "appimage":
                 updater._unlink(Path(path))
             err = "cancelled"
@@ -455,7 +449,6 @@ class UpdateDialog(QDialog):
         self.main.settings.save()
 
     def show_restart(self, version):
-        """Reopened after an update was installed: it only needs the restart."""
         self.title.setText(f"RadarForge {version} is installed")
         self.sub.setText(f"This window is still running {__version__}.")
         self.notes.setVisible(False)
@@ -474,8 +467,6 @@ class UpdateDialog(QDialog):
 
     # ------------------------------------------------------------------ Linux install.sh
     def _run_installer(self, program: Path):
-        """install.sh runs in its own session with its output in a log file that is shown here as it grows,
-        so closing RadarForge meanwhile doesn't cut it off halfway."""
         script = program / "Linux" / "install.sh"
         if not script.is_file():
             raise updater.UpdateError("the download has no Linux/install.sh")
@@ -520,7 +511,7 @@ class UpdateDialog(QDialog):
         try:
             code = int(self._inst_rc.read_text().strip())
         except (OSError, ValueError):
-            if self.proc.poll() is not None:              # bash itself went away without writing the code
+            if self.proc.poll() is not None:
                 code = self.proc.returncode or -1
         if code is not None:
             self._inst_timer.stop()
@@ -541,11 +532,11 @@ class UpdateDialog(QDialog):
             self._buttons("Try again", self._install, skip=True, close="Close")
 
     # ------------------------------------------------------------------ closing
-    def reject(self):                  # Esc, the window's close button and "Later" all end up here
+    def reject(self):
         if self.busy == "install":
             QMessageBox.information(self, "RadarForge updates", "The update is still installing; "
                                                                  "this window can close when it's done.")
             return
         if self.busy == "download":
-            self._cancel = True        # the download stops; reopening shows the release again
+            self._cancel = True
         super().reject()

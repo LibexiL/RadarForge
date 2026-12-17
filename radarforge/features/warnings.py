@@ -1,4 +1,3 @@
-"""NWS warnings/watches (live: api.weather.gov, archive: IEM) and local storm reports."""
 from __future__ import annotations
 
 import math
@@ -27,9 +26,6 @@ from .warnings_feed import (Alert, alert_title, event_key, fetch_alert_history, 
                             parse_iem_sbw, parse_live_alerts, storm_motion, time_left, URGENT_EVENTS,
                             URGENT_SET, warning_text)
 
-# What other parts of the app use from here. The warnings code is split over warning_styles.py (kinds, colours,
-# line styles), warnings_feed.py (fetching and parsing) and warning_shapes.py (outlines); this module is the
-# map overlay and the one place the rest of the app imports from.
 __all__ = [
     "Alert", "alert_title", "AREA_EVENTS", "BASE_CODE", "carry_geometry", "CLASSIC_PRESET", "default_line",
     "draw_line", "EVENT_GROUP", "event_key", "fetch_alert_history", "fetch_archive_alerts", "fetch_iem_active",
@@ -42,7 +38,6 @@ __all__ = [
 
 
 def report_on(settings, r) -> bool:
-    """Whether a storm report's type is switched on (Map -> Storm report options)."""
     group = feeds.REPORT_KINDS.get(r.get("kind", "other"), feeds.REPORT_KINDS["other"])[3]
     return bool((settings["report_types"] or {}).get(group, group != "other"))
 
@@ -50,14 +45,14 @@ def report_on(settings, r) -> bool:
 class WarningsOverlay(QObject):
     changed = Signal()
     status = Signal(str)
-    _flashStart = Signal()            # (from the fetch thread: starts the flash animation on the UI thread)
+    _flashStart = Signal()
 
     def __init__(self, settings, county_polys_fn, parent=None):
         super().__init__(parent)
         self.settings = settings
         self.county_polys_fn = county_polys_fn
-        self.alerts: list = []            # live: what's in force right now (NWS)
-        self.history: list = []           # every warning polygon over the loop's span, each with its time (IEM)
+        self.alerts: list = []
+        self.history: list = []
         self.reports: list = []
         self.mode = "live"
         self.archive_time = None
@@ -67,9 +62,8 @@ class WarningsOverlay(QObject):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
         self._timer.start(self.FULL_S * 1000)
-        # the urgent warnings are checked much more often, from two sources, whichever has a warning first
         self._full: list = []
-        self._fast = None                 # urgent warnings from the quick check (None: none yet)
+        self._fast = None
         self._iem: list = []
         self._full_at = self._fast_at = 0.0
         self._fast_ok = True              # api.weather.gov takes the event filter
@@ -88,31 +82,29 @@ class WarningsOverlay(QObject):
         self.center = (35.0, -97.0)
         self._span = None                 # (start, end) the loop covers
         self._area_pic = PictureCache(self.changed.emit)      # the county-based alerts, drawn once
-        self._report_fail = None          # (what, when) the last storm report download that failed
-        self._hist_fail = None            # (span, when) the last warning history download that failed
+        self._report_fail = None
+        self._hist_fail = None
         self._rep_pic = PictureCache(self.changed.emit)       # the storm reports, drawn once
-        self._hist_span = None            # (start, end) self.history covers
-        self._hist_at = 0.0               # when it was fetched
+        self._hist_span = None
+        self._hist_at = 0.0
         self._hist_busy = False
         self._hist_gen = 0
-        self._ver = 0                     # bumps whenever alerts or history change (for the cache below)
-        self._shown = (None, None)        # ((frame_time, ver, latest, mode), alerts) last worked out
-        # new warnings flash for a few seconds when they first appear (and when one is upgraded, e.g. a tornado
-        # warning becoming "observed")
-        self._known: dict = {}            # event key -> priority seen (live)
-        self._flash: dict = {}            # event key -> (start, end) epoch seconds
+        self._ver = 0
+        self._shown = (None, None)
+        self._known: dict = {}
+        self._flash: dict = {}
         self._flash_timer = QTimer(self)
         self._flash_timer.setInterval(60)
         self._flash_timer.timeout.connect(self._flash_tick)
         self._flashStart.connect(self._flash_timer.start)
 
     FULL_S = 60                       # every warning, watch and advisory
-    FAST_S = 10                       # the urgent ones (tornado, severe, flash flood…) from api.weather.gov
+    FAST_S = 10
     IEM_S = 15                        # ... and from Iowa State's live feed
 
     def set_live(self):
         if self.mode != "live":
-            self._known.clear()               # (what's in force now isn't "new" just because we came back)
+            self._known.clear()
             self._last_fetch = 0.0
             self._seeded = False
             self._fast, self._iem = None, []
@@ -126,7 +118,6 @@ class WarningsOverlay(QObject):
         return self.mode == "live" and (ov.get("warnings", True) or ov.get("watches", True))
 
     def _combine(self):
-        """Merge the live sources into self.alerts (any thread)."""
         with self._merge_lock:
             alerts = merge_alerts(self._full, self._fast, self._iem if self.settings["warnings_iem"] else [],
                                   fast_newer=self._fast_at >= self._full_at)
@@ -151,9 +142,9 @@ class WarningsOverlay(QObject):
                     self._combine()
                     self.changed.emit()
             except FilterRejected:
-                self._fast_ok = False                    # (the full list once a minute still has them)
+                self._fast_ok = False
             except Exception:
-                pass                                     # (the next check is seconds away)
+                pass
             finally:
                 self._fast_busy = False
         threading.Thread(target=work, daemon=True).start()
@@ -178,20 +169,17 @@ class WarningsOverlay(QObject):
         threading.Thread(target=work, daemon=True).start()
 
     def set_archive_time(self, t: datetime):
-        """Archive / files: the scan on screen (storm reports follow it; the warnings come from the history)."""
         self.mode = "archive"
         if self.archive_time is None or abs((t - self.archive_time).total_seconds()) >= 120:
             self.archive_time = t
             self.refresh(force=True)
         if self._span is None or not (self._span[0] - timedelta(hours=6) <= t <= self._span[1] + timedelta(hours=6)):
-            self.set_span(t, t, t)            # (a time far from the loop's: at least this scan's warnings)
+            self.set_span(t, t, t)
 
     # ---------------------------------------------------------------- warnings at the scan's time
-    HISTORY_REFRESH_S = 150           # live: the recent end of the history is fetched again this often
+    HISTORY_REFRESH_S = 150
 
     def set_span(self, start, end, latest):
-        """The loop covers start … end (its newest scan: latest). The warnings of that whole span are fetched
-        once (and their recent end again every few minutes in live mode)."""
         if start is None or end is None:
             return
         self._span = (start, end)
@@ -218,10 +206,10 @@ class WarningsOverlay(QObject):
         failed = self._hist_fail
         if not force and self.mode != "live" and failed is not None and failed[0] == (start, end) and \
                 time.time() - failed[1] < 60:
-            return                            # (failed a moment ago: not again for every scan of the loop)
+            return
         start0, end0 = start, end
         if end - start > timedelta(hours=24):
-            start = end - timedelta(hours=24)     # (a loop is never that long; don't ask for days of warnings)
+            start = end - timedelta(hours=24)
         self._hist_busy = True
         gen = self._hist_gen
 
@@ -244,7 +232,6 @@ class WarningsOverlay(QObject):
         threading.Thread(target=work, daemon=True).start()
 
     def forget_history(self):
-        """Another radar's or another time's loop: the history starts again."""
         self._hist_gen += 1
         self.history = []
         self._hist_span = None
@@ -252,8 +239,6 @@ class WarningsOverlay(QObject):
         self._ver += 1
 
     def shown_alerts(self) -> list:
-        """The warnings and watches in force at the scan on screen. The newest live scan shows what's in force
-        now; an earlier scan (or any archive scan) the polygons of its own time."""
         t = self.frame_time
         key = (t, self._ver, self.latest_time, self.mode, id(self.alerts), id(self.history))
         if self._shown[0] == key:
@@ -271,7 +256,6 @@ class WarningsOverlay(QObject):
                     out.append(a)
                     seen.add(event_key(a.key))
             if live:
-                # in force now and already then, but not in the archive yet (it is a few minutes behind)
                 for a in list(self.alerts):
                     b, e = a.valid
                     if event_key(a.key) in seen or (b is not None and b > t) or (e is not None and e < t):
@@ -283,7 +267,6 @@ class WarningsOverlay(QObject):
 
     # ---------------------------------------------------------------- new warnings flash
     def _note_new(self, alerts, first):
-        """Flash warnings that weren't there before (or were upgraded to a higher threat), live only."""
         secs = float(self.settings["warning_flash_s"] or 0)
         now = time.time()
         known = {}
@@ -311,14 +294,13 @@ class WarningsOverlay(QObject):
         self.changed.emit()                                     # (redraws the map)
 
     def flashing(self, a):
-        """0 … 1 how bright a flashing warning's pulse is right now, or None."""
         f = self._flash.get(event_key(a.key)) if self._flash else None
         if f is None:
             return None
         now = time.time()
         if now >= f[1]:
             return None
-        return 0.5 + 0.5 * math.cos((now - f[0]) * 2 * math.pi * 1.4)        # 1.4 pulses a second
+        return 0.5 + 0.5 * math.cos((now - f[0]) * 2 * math.pi * 1.4)
 
     def refresh(self, force=False):
         ov = self.settings["overlays"]
@@ -342,7 +324,7 @@ class WarningsOverlay(QObject):
                     if self._fast is None:
                         self._fast_poll_soon = True
                 elif want_w and self.alerts:
-                    self.alerts = []                # (archive: the warnings come from the history)
+                    self.alerts = []
                     self._ver += 1
                 if want_r:
                     hours = int(self.settings["report_hours"] or 3)
@@ -354,7 +336,7 @@ class WarningsOverlay(QObject):
                     key = (mode, start.strftime("%Y%m%d%H"), hours)
                     failed = self._report_fail
                     if mode != "live" and failed is not None and failed[0] == key and time.time() - failed[1] < 60:
-                        pass                # (failed a moment ago: not again for every scan of the loop)
+                        pass
                     elif key != self._report_key or mode == "live":
                         try:
                             reps = fetch_lsr(start, end)
@@ -378,11 +360,11 @@ class WarningsOverlay(QObject):
                 self.changed.emit()
                 if getattr(self, "_fast_poll_soon", False):
                     self._fast_poll_soon = False
-                    self._fast_poll()                    # (the quick checks start once the full list is in)
+                    self._fast_poll()
                     self._iem_poll()
         threading.Thread(target=work, daemon=True).start()
         if self.mode == "live":
-            self._ensure_history()            # (its recent end, every few minutes)
+            self._ensure_history()
 
     # ---------------------------------------------------------------- drawing
     def _xy(self, a, lat0, lon0):
@@ -394,13 +376,11 @@ class WarningsOverlay(QObject):
     selected_uid = None
 
     def color(self, a) -> tuple:
-        """Line colour of an alert (or of an event / code name)."""
         if isinstance(a, str):
             return warning_color(self.settings, a)
         return line_style(self.settings, a.variant)[0]
 
     def visible(self, a) -> bool:
-        """Whether an alert's type is switched on (Map menu and the Warnings panel buttons)."""
         ov = self.settings["overlays"]
         if a.event in STORM_WATCHES:
             return bool(ov.get("watches", True))
@@ -409,10 +389,9 @@ class WarningsOverlay(QObject):
         return bool((self.settings["warning_types"] or {}).get(EVENT_GROUP.get(a.event, "OTH"), True))
 
     def _in_time(self, a) -> bool:
-        return True                           # (shown_alerts() is already the scan's own time)
+        return True
 
     def active_alerts(self):
-        """The warnings in force at the scan on screen (see shown_alerts)."""
         return self.shown_alerts()
 
     def paint(self, painter, vt, panel, view):
@@ -442,7 +421,6 @@ class WarningsOverlay(QObject):
                     painter.drawPolygon(poly)
                 painter.setBrush(Qt.NoBrush)
                 if pulse is not None:
-                    # newly issued: a glowing, pulsing band around it and a light wash inside
                     painter.setPen(Qt.NoPen)
                     painter.setBrush(QColor(*rgb, int(25 + 70 * pulse)))
                     painter.drawPolygon(poly)
@@ -460,8 +438,6 @@ class WarningsOverlay(QObject):
         if ov.get("reports", False):
             reps = self.visible_reports()
             if reps:
-                # drawn once into a picture, reused until the reports or the frame's set of them change (and,
-                # live, once a minute: they fade with age)
                 now = datetime.now(timezone.utc)
                 live_min = int(now.timestamp() // 60) if self.mode == "live" else None
                 key = (hash(tuple(id(r) for r in reps)), len(reps), self.mode, live_min,
@@ -482,7 +458,6 @@ class WarningsOverlay(QObject):
                 continue
             sx, sy = vt.to_screen(*r["xy"])
             letter, rgb, _label, _g = feeds.REPORT_KINDS.get(r.get("kind", "other"), feeds.REPORT_KINDS["other"])
-            # live reports fade with age: full colour for the first hour, about half at the end of the window
             alpha = 255
             if self.mode == "live" and r["time"] is not None:
                 age = (now - r["time"]).total_seconds()
@@ -500,8 +475,6 @@ class WarningsOverlay(QObject):
                 view._halo_text(painter, sx + rad + 2, sy + 4, f"{inches:g}″", QColor(190, 215, 255), f1)
 
     def _area_geometry(self, view, a, scale):
-        """(fill path, outline path) for a county-based alert at this zoom, cached on the alert: the outline
-        is its outer edge only, and both carry no more detail than the screen can show."""
         xys = self._xy(a, view.lat0, view.lon0)
         g = a._path if isinstance(a._path, dict) and a._path.get("proj") == (view.lat0, view.lon0) else None
         if g is None:
@@ -509,7 +482,6 @@ class WarningsOverlay(QObject):
             pts = np.concatenate(xys) if xys else np.zeros((0, 2))
             g["bbox"] = (pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max()) if len(pts) else None
             a._path = g
-        # detail: about half a pixel for the outline, a pixel for the fill (its edge is under the outline)
         lvl = int(math.floor(math.log2(max(0.5 / max(scale, 1e-6), 1e-3))))
         geo = g["levels"].get(lvl)
         if geo is None:
@@ -523,7 +495,6 @@ class WarningsOverlay(QObject):
         return g["bbox"], geo
 
     def _paint_area(self, painter, vt, view, a, selected, pulse=None):
-        """A county / zone based alert (winter storm, hurricane…): its counties shaded as one area, one outline."""
         from PySide6.QtGui import QPainter as _QP
         from PySide6.QtGui import QTransform
         bbox, (fill_path, line_path) = self._area_geometry(view, a, vt.scale)
@@ -537,13 +508,13 @@ class WarningsOverlay(QObject):
         painter.save()
         painter.setTransform(QTransform(vt.scale, 0, 0, -vt.scale, vt.ox - vt.cx * vt.scale, vt.oy + vt.cy * vt.scale),
                              True)
-        painter.setRenderHint(_QP.Antialiasing, False)        # (the fill's edge is under the outline anyway)
+        painter.setRenderHint(_QP.Antialiasing, False)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(*rgb, int(min(255, fill + (60 * pulse if pulse is not None else 0)))))
         painter.drawPath(fill_path)
         painter.setBrush(Qt.NoBrush)
         for w, col, aa in ((width + 2.0, QColor(0, 0, 0, 150), False), (width, QColor(*rgb), True)):
-            painter.setRenderHint(_QP.Antialiasing, aa)        # (the dark halo needn't be smooth: it's quicker)
+            painter.setRenderHint(_QP.Antialiasing, aa)
             pen = QPen(col, w, Qt.DashLine if a.event.endswith("Watch") else Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
             pen.setCosmetic(True)
             painter.setPen(pen)
@@ -556,8 +527,6 @@ class WarningsOverlay(QObject):
         painter.restore()
 
     def _paint_area_layer(self, painter, vt, view, areas, sel, sel_key):
-        """All the county-based alerts as one picture (see PictureCache): a loop playing just stamps it, panning
-        slides it, zooming stretches it until zooming pauses (a winter outbreak covers hundreds of counties)."""
         flashing = [a for a in areas if self.flashing(a) is not None]
         steady = [a for a in areas if a not in flashing]
         if steady:
@@ -574,7 +543,6 @@ class WarningsOverlay(QObject):
                              self.flashing(a))
 
     def _style_sig(self):
-        """What the area picture depends on in the settings (line styles and colours)."""
         s = self.settings
         try:
             return hash((repr(s["warning_lines"]), repr(s["warning_colors"])))
@@ -582,8 +550,6 @@ class WarningsOverlay(QObject):
             return 0
 
     def visible_reports(self):
-        """Reports drawn now: types switched on, and (archive) near the frame's time. (Asked on every mouse
-        move too, so it's remembered until any of that changes.)"""
         t = self.frame_time
         key = (id(self.reports), len(self.reports), t, self.mode, repr(self.settings["report_types"]))
         memo = self.__dict__.get("_vis_reports")
@@ -613,11 +579,8 @@ class WarningsOverlay(QObject):
         return None
 
     def alerts_at(self, x, y, tol, inside=True):
-        """The drawn alerts under a point (inside them, or [inside]=False: only on their outline), most
-        important first."""
         hits = []
         for a in self.shown_alerts():
-            # only what is drawn: a hidden watch (or warning type) must not answer
             if a.xy is None or not self.visible(a):
                 continue
             if any(near_edge(x, y, xy, tol) or (inside and _inside(x, y, xy)) for xy in a.xy):
@@ -626,7 +589,6 @@ class WarningsOverlay(QObject):
         return hits
 
     def now(self):
-        """The time warnings are shown for: now (live), or the frame's time (archive)."""
         if self.mode == "live" or self.frame_time is None:
             return datetime.now(timezone.utc)
         return self.frame_time
@@ -639,7 +601,6 @@ class WarningsOverlay(QObject):
 
     @staticmethod
     def reports_text(reps) -> str:
-        """'2 tornado, 3 hail (largest 1.75 in)'."""
         counts = {}
         for r in reps:
             name = feeds.REPORT_KINDS.get(r.get("kind", "other"), feeds.REPORT_KINDS["other"])[2].lower()
@@ -657,7 +618,6 @@ class WarningsOverlay(QObject):
         return ", ".join(parts)
 
     def summary(self, a) -> str:
-        """The short text for the hover box: what it is, when it ends, its tags, motion and reports inside."""
         info = a.info or {}
         lines = [alert_title(a)]
         if info.get("headline"):
@@ -686,6 +646,5 @@ class WarningsOverlay(QObject):
         r = self.report_at(x, y, tol)
         if r is not None:
             return r["hover"] + "\n(click for details)"
-        # only on the outline, so the text doesn't cover the storm while you look inside the box
         hits = self.alerts_at(x, y, tol * 1.5, inside=False)
         return self.summary(hits[0]) if hits else None

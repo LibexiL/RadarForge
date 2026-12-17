@@ -1,8 +1,3 @@
-"""The details panel: what a click on the map landed on (warnings, watches, SPC discussions, storm reports).
-
-One panel is reused: clicking something else shows that instead. When several things overlap at the spot
-(a warning inside a watch inside a discussion), a list at the top picks between them.
-"""
 from __future__ import annotations
 
 import html
@@ -28,7 +23,6 @@ def compass(deg: float) -> str:
 
 
 def when(t) -> str:
-    """'4:52 PM EDT', with the date when it isn't today."""
     if t is None:
         return ""
     lt = t.astimezone()
@@ -45,7 +39,6 @@ _URL = re.compile(r"(?i)\b((?:https?://|www\.)[^\s<>\"']+[^\s<>\"'.,;:!?)\]])")
 
 
 def linkify(text: str) -> str:
-    """HTML-escaped text with its web addresses as clickable links (they open in the browser)."""
     out, last = [], 0
     for m in _URL.finditer(text):
         out.append(html.escape(text[last:m.start()]))
@@ -96,8 +89,6 @@ def item_rgb(it, main) -> tuple:
 
 
 def graphic_source(it):
-    """Where the issuer's pictures of [it] live: dict(key, page, token, fallbacks, limit, who), or None.
-    SPC watches (the threat/exposure graphic and the county map), mesoscale discussions and outlooks."""
     k, o = it["kind"], it["obj"]
     now = datetime.now(timezone.utc)
     if k == "mcd" and o.get("number"):
@@ -118,8 +109,6 @@ def graphic_source(it):
 
 
 class _Body(QTextBrowser):
-    """The details text; downloaded pictures are served to it from [images] ("rfimg:<n>" -> QImage)."""
-
     def __init__(self):
         super().__init__()
         self.images: dict = {}
@@ -143,8 +132,8 @@ class _Relay(QObject):
 
 
 class InfoPanel(QDialog):
-    _texts: dict = {}                      # downloaded texts, by key (kept for the session)
-    _pics: dict = {}                       # downloaded pictures, by key: [(url, QImage)]
+    _texts: dict = {}
+    _pics: dict = {}
 
     def __init__(self, main):
         super().__init__(main)
@@ -154,7 +143,7 @@ class InfoPanel(QDialog):
         self.resize(580, 640)
         self.items: list = []
         self.cur = None
-        self._selected = None              # the warning this panel highlighted on the map
+        self._selected = None
         self._loading: set = set()
         self._failed: dict = {}
         self._placed = False
@@ -202,7 +191,6 @@ class InfoPanel(QDialog):
 
     # ------------------------------------------------------------------ showing
     def show_items(self, items: list, near: QPoint | None = None, start: int = 0):
-        """Show [items] ({"kind": "alert"|"mcd"|"report"|"outlook", "obj": …}), [start] selected."""
         from .panels import _swatch
         self.items = list(items)
         self.list.blockSignals(True)
@@ -213,7 +201,7 @@ class InfoPanel(QDialog):
         self.list.setCurrentRow(start)
         self.list.blockSignals(False)
         self.list.setVisible(len(self.items) > 1)
-        if len(self.items) > 1:                 # just tall enough for its rows (up to five)
+        if len(self.items) > 1:
             rh = max(16, self.list.sizeHintForRow(0))
             self.list.setFixedHeight(rh * min(5, len(self.items)) + 2 * self.list.frameWidth() + 2)
         self._show(start)
@@ -224,7 +212,6 @@ class InfoPanel(QDialog):
         self.activateWindow()
 
     def _place(self, near: QPoint):
-        """First time: beside the click, kept on the screen (afterwards it stays where it was put)."""
         scr = QGuiApplication.screenAt(near) or QGuiApplication.primaryScreen()
         g = scr.availableGeometry()
         x = near.x() + 24
@@ -288,7 +275,6 @@ class InfoPanel(QDialog):
                                ([f"Areas: {area}"] if area else []) + ([text] if text else []))
 
     def _pictures_html(self, gfx) -> str:
-        """The issuer's pictures (each opens its page when clicked), or a note while they load."""
         key = gfx["key"]
         pics = self._pics.get(key)
         if pics is None:
@@ -329,7 +315,6 @@ class InfoPanel(QDialog):
             self._rerender()
 
     def _rerender(self):
-        """Show the current item again, keeping the scroll position (new pictures, or a new width)."""
         if self.cur is None:
             return
         sb = self.body.verticalScrollBar()
@@ -458,7 +443,6 @@ class InfoPanel(QDialog):
         return rows, note
 
     def _text_for(self, key, fn, what):
-        """(text, note) for a downloaded text: the text once it's in, or a note while it loads / if it failed."""
         if key in self._texts:
             return self._texts[key], ""
         if key in self._failed and key not in self._loading:

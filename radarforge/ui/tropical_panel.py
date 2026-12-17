@@ -1,5 +1,3 @@
-"""The Tropical side panel: active storms (details, arrival times, links), what's drawn, past storms and
-historic tracks."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -78,7 +76,7 @@ class TropicalPanel(QWidget):
         for i, (key, label) in enumerate(items):
             cb = QCheckBox(label)
             cb.toggled.connect(lambda on, k=key: self._toggle(k, on))
-            grid.addWidget(cb, i, 0)              # (one column: long names never get cut off)
+            grid.addWidget(cb, i, 0)
             self.checks[key] = cb
         lay.addLayout(grid)
         self.checks["tropical_spaghetti"].setToolTip("The official forecast (white) with GFS, HAFS, Canadian, UK and "

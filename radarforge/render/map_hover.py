@@ -1,6 +1,3 @@
-"""The hover box: what's under the mouse, as text with small pictures.
-
-(Part of the map view, RadarView in glview.py.)"""
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -13,8 +10,6 @@ class MapHoverMixin:
     """Mixed into RadarView."""
 
     def _set_hover(self, text, pos):
-        """Show [text] by the mouse once it has rested on it (straight away when moving from one thing
-        to another while a box is showing); None hides it."""
         if not text:
             self._hover_timer.stop()
             self._hover_pending = None
@@ -23,10 +18,10 @@ class MapHoverMixin:
                 self.update_cursor()
             return
         if self._hover_box is not None:
-            self._hover_box = (text, pos)            # follows the mouse (and switches text at once)
+            self._hover_box = (text, pos)
             return
         if self._hover_pending is None or self._hover_pending[0] != text:
-            self._hover_timer.start()                # something new: wait for the mouse to rest on it
+            self._hover_timer.start()
         self._hover_pending = (text, pos)
 
     def _show_hover_box(self):
@@ -58,8 +53,6 @@ class MapHoverMixin:
         return doc
 
     def _hover_image(self, text):
-        """The hover box drawn once into an image with the raster engine. Rich text drawn straight onto the
-        OpenGL surface comes out smeared on some Windows drivers; an image draws the same everywhere."""
         dpr = self.devicePixelRatioF()
         key = (text, dpr, self.colors["label_bg"].rgba(), self.colors["panel_border"].rgba())
         cached = getattr(self, "_hover_img", None)

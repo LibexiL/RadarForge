@@ -1,5 +1,3 @@
-"""Winter and tropical layers in the main window: freezing line, snowfall, precipitation type; hurricanes, replays
-of past storms and historic tracks."""
 from __future__ import annotations
 
 import threading
@@ -34,7 +32,6 @@ class WinterTropicalMixin:
         self._bg_relay.done.connect(lambda cb, res, err: cb(res, err))
 
     def run_bg(self, fn, done):
-        """fn() on a worker thread, then done(result, error) back on the UI thread."""
         relay = self._bg_relay
 
         def work():
@@ -66,7 +63,6 @@ class WinterTropicalMixin:
         self.view.update()
 
     def go_to_latlon(self, lat, lon, radar=True):
-        """Centre the map on a place; [radar]: switch to the nearest radar first when one covers it."""
         from ..data.sites import haversine_km, nearest_site
         if radar and getattr(self, "view_mode", "radar") == "radar":
             ns = nearest_site(lat, lon)
@@ -77,7 +73,6 @@ class WinterTropicalMixin:
 
     # ---------------------------------------------------------------- replays of past storms
     def replay_storm(self, ps):
-        """Archive radar nearest a past storm's landfall, with its best track and the forecast of the time."""
         self.tropical.set_replay(ps)
         if ps is None:
             self.view.update()
@@ -118,7 +113,6 @@ class WinterTropicalMixin:
         self.run_bg(work, done)
 
     def start_archive(self, site, files, l3=True):
-        """Load archive files for a radar (the Archive dialog's last step)."""
         from ..data.sites import get_site
         self.live_act.blockSignals(True)
         self.live_act.setChecked(False)
@@ -160,8 +154,6 @@ PRESETS = {
 
 
 class PresetsMixin:
-    """Part of MainWindow: the Layers presets and the winter / tropical menu items."""
-
     def apply_preset(self, name):
         p = PRESETS.get(name)
         if p is None:
@@ -193,11 +185,10 @@ class PresetsMixin:
             self.show_panel(name)
         self._sync_preset_buttons()
         tip = p['tip']
-        tip = tip[:1].lower() + tip[1:] if tip[1:2].islower() else tip      # (keeps "SPC", "MRMS" as they are)
+        tip = tip[:1].lower() + tip[1:] if tip[1:2].islower() else tip
         self._status_msg(f"{p['label']} map: {tip.rstrip('.')}. Change any switch you like.")
 
     def _layer_switched(self, *_):
-        """A layer changed by hand: no preset is current any more."""
         if getattr(self, "_applying_preset", False):
             return
         if self.settings["layer_preset"]:
@@ -215,7 +206,6 @@ class PresetsMixin:
 
     # ---------------------------------------------------------------- precipitation type on the radar
     def toggle_ptype(self, on):
-        """Panel 1 shows precipitation-type reflectivity (what it showed before comes back when this is off)."""
         panels = list(self.settings["panels"])
         if on:
             if panels[0] != "PTYPE":

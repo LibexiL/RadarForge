@@ -1,8 +1,3 @@
-"""Lightning: GOES GLM flashes (every 20 s, from the noaa-goes19 / noaa-goes18 buckets on AWS) as
-age-coloured marks, plus an optional NLDN cloud-to-ground density map from MRMS.
-
-GLM keys: GLM-L2-LCFA/<YYYY>/<DDD>/<HH>/OR_GLM-L2-LCFA_G19_s<YYYYDDDHHMMSSt>_e..._c....nc
-"""
 from __future__ import annotations
 
 import io
@@ -50,7 +45,6 @@ def glm_prefixes(start: datetime, end: datetime) -> list:
 
 
 def _var(f, name):
-    """A netCDF variable with its packing (scale, offset, unsigned, fill) applied."""
     ds = f[name]
     raw = ds[()]
     a = np.asarray(raw)
@@ -82,7 +76,6 @@ def _var(f, name):
 
 
 def parse_glm(raw: bytes):
-    """(lat, lon, energy) arrays of the flashes in one GLM LCFA file."""
     try:
         import h5py
     except ImportError:
@@ -124,7 +117,6 @@ class FlashStore:
                 self.files.popitem(last=False)
 
     def window(self, start, end, bucket=None):
-        """(times, lat, lon) of flashes from files starting in [start, end]."""
         with self.lock:
             parts = [(t, la, lo) for k, (t, la, lo) in self.files.items()
                      if start <= t <= end and (bucket is None or k.startswith(bucket))]
@@ -143,7 +135,7 @@ class LightningOverlay(BackgroundLayer):
         self.time_fn = time_fn            # shown frame time, or None when live
         self.need_fn = need_fn or (lambda: False)     # alerts want flashes even with the layer off
         self.store = FlashStore()
-        self._xy = None                   # (center, end, times, x, y) projected for drawing
+        self._xy = None
         self.last_ok = None
         self._pic = PictureCache(self.changed.emit)
 
@@ -193,13 +185,11 @@ class LightningOverlay(BackgroundLayer):
         return [("glm", work, 60 if live else 3600)]
 
     def flashes(self, minutes=None, end=None):
-        """(times epoch s, lat, lon) in the last `minutes` before `end` (default: the shown time)."""
         end = end or self.end_time()
         start = end - timedelta(minutes=minutes or self.minutes())
         return self.store.window(start, end, glm_bucket(self.view.lon0))
 
     def flashes_near(self, lat, lon, miles, minutes):
-        """Flashes within `miles` of a point in the last `minutes`, nearest distance (mi) and newest time."""
         times, la, lo = self.flashes(minutes, datetime.now(timezone.utc))
         if len(la) == 0:
             return 0, None, None
@@ -220,8 +210,6 @@ class LightningOverlay(BackgroundLayer):
         return self._xy
 
     def paint(self, painter, vt, panel, view):
-        """Drawn once into a picture and reused until new flashes come in or the time moves on (thousands of
-        flashes take a while to draw)."""
         if not self.enabled():
             return
         xy = self._projected(view)
@@ -237,7 +225,7 @@ class LightningOverlay(BackgroundLayer):
             return
         span = self.minutes() * 60.0
         idx = np.nonzero(sel)[0]
-        if len(idx) > 8000:                                   # a huge outbreak: the newest 8000 are plenty
+        if len(idx) > 8000:
             idx = idx[np.argsort(times[idx])[-8000:]]
         age = np.clip((end - times[idx]) / span, 0, 1)
         sx, sy = vt.to_screen(x[idx], y[idx])
@@ -250,8 +238,6 @@ class LightningOverlay(BackgroundLayer):
             k = np.nonzero(bucket == b)[0]
             if not len(k):
                 continue
-            # each flash is a small picture of its cross stamped in place (thousands of crosses drawn as lines
-            # took nearly three times as long), on whole device pixels so it's copied, never resampled
             spr = self._sprite(b, r, dpr)
             half = spr.width() / dpr / 2
             px = (np.round((sx[k] - half) * dpr) / dpr).tolist()
@@ -261,7 +247,6 @@ class LightningOverlay(BackgroundLayer):
                 draw(QPointF(a, c), spr)
 
     def _sprite(self, bucket, r, dpr):
-        """A flash's cross for an age bucket: a dark halo under a coloured cross."""
         key = (bucket, r, dpr)
         cache = self.__dict__.setdefault("_sprites", {})
         spr = cache.get(key)

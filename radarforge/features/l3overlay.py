@@ -1,4 +1,3 @@
-"""Level III graphic overlays: storm tracks, mesocyclones, TVS, hail, melting layer."""
 from __future__ import annotations
 
 import math
@@ -21,10 +20,9 @@ class Level3Overlay:
         self.settings = settings
         self.frame = None
         self._offset_cache = {}
-        # frame, NST product -> {storm id: strongest reflectivity near it (dBZ)}, or None while it's worked out
         self.strength_fn = None
         self.label_fn = None                 # datetime -> '2:30 PM'
-        self.units = "mi"                    # distance units: speeds in mph / kt / km/h
+        self.units = "mi"
 
     def _products(self):
         f = self.frame
@@ -115,8 +113,6 @@ class Level3Overlay:
         return prod.vol_time or prod.time
 
     def storms(self, view) -> list:
-        """Every NST cell: {"g": its graphic, "uv": motion (km/min) or None, "dbz": strongest echo near it or None,
-        "cone": its Cone (in the view's km) when it's strong and moving, else None}."""
         prods = self._products()
         prod = prods.get("NST") if prods else None
         if prod is None:
@@ -168,7 +164,6 @@ class Level3Overlay:
             label = self.label_fn or (lambda t: f"{t:%H:%MZ}")
             stormcone.paint(painter, vt.to_screen, cone, st["start"], label, view._halo_text, ui_font(8, True))
         elif g.get("fcst"):
-            # a weak or slow cell: just its forecast line, faint
             pts = [S(x, y) for x, y in g["fcst"]]
             painter.setPen(QPen(QColor(0, 0, 0, 140), 2.6))
             painter.drawPolyline(QPolygonF(pts))
@@ -182,7 +177,6 @@ class Level3Overlay:
                             view.colors.get("label_text", QColor(255, 255, 255)), ui_font(8, True))
 
     def storm_at(self, view, x, y, tol):
-        """The storm a click at (x, y) (view km) lands on: near a cell's position, or inside a cone."""
         ov = self.settings["overlays"]
         if not ov.get("storm_tracks"):
             return None
@@ -203,7 +197,6 @@ class Level3Overlay:
         return min(inside, key=lambda st: st["cone"].length) if inside else None
 
     def storm_card(self, view, st) -> dict:
-        """What the details panel shows for a storm: id, motion, strength, towns in its path."""
         prods = self._products()
         prod = prods["NST"]
         ox, oy = self._offset(prod, view)
@@ -254,7 +247,6 @@ class Level3Overlay:
         return None
 
     def mean_storm_motion(self):
-        """(dir_from deg, speed kt) averaged over NST forecast tracks, or None."""
         prods = self._products()
         prod = prods.get("NST") if prods else None
         if prod is None:

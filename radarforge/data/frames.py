@@ -1,4 +1,3 @@
-"""Frames (one point in time: a Level II volume plus Level III products)."""
 from __future__ import annotations
 
 import itertools
@@ -12,9 +11,6 @@ _ids = itertools.count(1)
 
 
 class VolumeCache:
-    """LRU of decoded Level II volumes keyed by file path. One decode per file: a second caller asking for a
-    volume that is being decoded waits for that decode (and gets its error, if it fails)."""
-
     def __init__(self, capacity: int = 4):
         self.capacity = capacity
         self._d: OrderedDict = OrderedDict()
@@ -22,14 +18,12 @@ class VolumeCache:
         self._loading: dict = {}          # path -> [Event, volume or exception]
 
     def retain(self, paths):
-        """Drops decoded volumes of files no frame uses any more (another radar, or older than the loop)."""
         keep = set(paths)
         with self._lock:
             for p in [p for p in self._d if p not in keep]:
                 del self._d[p]
 
     def peek(self, path: str):
-        """The decoded volume if it's already in memory, else None (never blocks)."""
         with self._lock:
             return self._d.get(path)
 
@@ -54,7 +48,6 @@ class VolumeCache:
                 return res
             if isinstance(res, Exception) and not isinstance(res, DecodeCancelled):
                 raise res
-            # the decoder gave up waiting (a read-ahead no longer wanted): decode it here after all
         try:
             vol = read_level2_isolated(path, site_hint)
             slot[1] = vol
@@ -76,7 +69,6 @@ VOLUMES = VolumeCache()
 
 
 def total_ram_gb() -> float:
-    """Installed memory in GB (0 when it can't be found)."""
     try:
         import os
         if hasattr(os, "sysconf") and "SC_PHYS_PAGES" in os.sysconf_names:
@@ -97,9 +89,6 @@ def total_ram_gb() -> float:
 
 
 def volume_capacity(settings) -> int:
-    """Decoded volumes kept in memory: at least the setting, and enough to hold the whole loop when the
-    computer has the memory (a decoded volume is about 40-60 MB), so looping and changing products never
-    waits on re-decoding."""
     want = int(settings["volume_cache"] or 4)
     loop = int(settings["loop_frames"] or 10) + 2
     ram = total_ram_gb()
@@ -121,7 +110,7 @@ class Frame:
         self.l3 = l3 or {}
         self.live = live
         self.label = label
-        self.gaps = 0          # live volume with chunks that never arrived (replaced by the archive file later)
+        self.gaps = 0
 
     @property
     def key(self):
@@ -138,7 +127,6 @@ class Frame:
         return None
 
     def level2_if_ready(self) -> Level2Volume | None:
-        """Like level2(), but returns None instead of waiting for a decode (safe on the UI thread)."""
         if self._l2 is not None:
             return self._l2
         return VOLUMES.peek(self.l2_path) if self.l2_path else None
@@ -162,12 +150,11 @@ class Frame:
         return self._l2 is not None and self.l2_path is None
 
     def pin_level2(self):
-        """Keep the decoded volume in memory (used for live frames)."""
         if self._l2 is None and self.l2_path:
             self._l2 = VOLUMES.get(self.l2_path, self.site)
 
     def add_l3(self, prod):
-        self.l3 = {**self.l3, prod.awips: prod}      # a new dict: other threads may be reading this one
+        self.l3 = {**self.l3, prod.awips: prod}
         self.revision += 1
 
     def __repr__(self):

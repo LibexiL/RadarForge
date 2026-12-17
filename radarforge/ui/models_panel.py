@@ -1,4 +1,3 @@
-"""The Models side panel: model, run, which panel, and the fields to show (grouped, with what each means)."""
 from __future__ import annotations
 
 from datetime import timedelta

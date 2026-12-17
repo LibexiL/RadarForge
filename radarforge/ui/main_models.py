@@ -1,4 +1,3 @@
-"""The Models view (Pivotal-Weather style model maps) and switching between it and the Radar view."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -12,8 +11,6 @@ from ..features.model_layer import ModelLayer
 
 
 class ModelsMixin:
-    """Part of MainWindow: the Radar / Models switch and everything the Models view needs."""
-
     # ---------------------------------------------------------------- set-up
     def _init_models(self):
         self.view_mode = "radar"
@@ -37,7 +34,6 @@ class ModelsMixin:
 
     # ---------------------------------------------------------------- toolbar
     def _build_view_switch(self, tb):
-        """[Radar] [Models] at the left of the toolbar: the two views of the app."""
         box = QWidget()
         h = QHBoxLayout(box)
         h.setContentsMargins(2, 0, 6, 0)
@@ -70,7 +66,6 @@ class ModelsMixin:
         tb.addSeparator()
 
     def _build_models_toolbar(self, tb):
-        """Model, run and region pickers: shown in the Models view in place of the radar controls."""
         self._model_tb_actions = []
 
         def add(w):
@@ -156,7 +151,6 @@ class ModelsMixin:
         models_on = mode == "models"
         if self.playing:
             self.toggle_play()
-        # the toolbar: radar controls or model pickers
         tb = self.main_tb
         for name in self.RADAR_ONLY:
             a = getattr(self, name, None)
@@ -210,14 +204,13 @@ class ModelsMixin:
         self.view.update()
 
     def open_model_set(self, fields, model=None, region=None):
-        """The Models view with these fields, one per panel (1 field: the panel layout stays as it is)."""
         if model and model in models.MODELS and model != self.models.model_id:
             self.models.set_model(model)
         if region and region in models.REGIONS:
             self.settings["model_region"] = region
             self.settings.save()
         elif not region and self.settings["model_region"] == "Atlantic tropics" and len(fields) > 1:
-            self.settings["model_region"] = "CONUS"           # a severe / winter set: back over land
+            self.settings["model_region"] = "CONUS"
             self.settings.save()
         if len(fields) > 1:
             f = self.models.fields()
@@ -243,7 +236,6 @@ class ModelsMixin:
 
     @staticmethod
     def _tidy_separators(tb):
-        """No separator at the ends, or two in a row, once some toolbar items are hidden."""
         acts = tb.actions()
         prev_sep = True
         for i, a in enumerate(acts):
@@ -256,7 +248,6 @@ class ModelsMixin:
                 prev_sep = False
 
     def set_model_region(self, name, save=True):
-        """Centre the projection on a region (or the radar) and fit it in the panels."""
         if save:
             self.settings["model_region"] = name
             self.settings.save()

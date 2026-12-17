@@ -1,4 +1,3 @@
-"""Storm track cones: quarter-hour marks, the fan's shape, towns inside it, NST motion."""
 from datetime import datetime, timezone
 
 import numpy as np

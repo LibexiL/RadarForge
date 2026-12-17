@@ -1,5 +1,3 @@
-"""Loading a radar: the 10-frame default, one decode per volume, decode priorities, downloads that stop when
-another radar is chosen, and work for an earlier radar never touching the new one's state (1.14)."""
 import json
 import os
 import struct
@@ -26,7 +24,7 @@ def test_default_loop_is_ten_and_the_old_default_migrates(tmp_path):
     assert s["loop_frames"] == 10 and s["settings_version"] >= 4
     p.write_text(json.dumps({"settings_version": 3, "loop_frames": 24}))         # picked by the user: kept
     assert Settings(path=p)["loop_frames"] == 24
-    p.write_text(json.dumps({"settings_version": 4, "loop_frames": 12}))         # chosen after 1.14: kept
+    p.write_text(json.dumps({"settings_version": 4, "loop_frames": 12}))
     assert Settings(path=p)["loop_frames"] == 12
 
 
@@ -227,7 +225,7 @@ def test_level3_poll_for_a_new_radar_is_not_held_up_by_the_old_one(dm, monkeypat
     def latest_level3(site3, code, count=1):
         listed.append(site3)
         if site3 == "TLX":
-            release.wait(5)                       # the old radar's listing hangs
+            release.wait(5)
         return [aws.L3File(f"{site3}_{code}_2026_10_09_12_00_00", site3, code, t)]
     loaded = []
     monkeypatch.setattr(aws, "latest_level3", latest_level3)
@@ -238,11 +236,10 @@ def test_level3_poll_for_a_new_radar_is_not_held_up_by_the_old_one(dm, monkeypat
     dm.site_id = "KDDC"
     dm._reset()
     dm._poll_l3(force=True)
-    assert _until(lambda: "DDC" in listed, 2)     # didn't wait for the old radar's poll
+    assert _until(lambda: "DDC" in listed, 2)
     release.set()
     assert _until(lambda: dm._l3_gen == -1)
     time.sleep(0.2)
-    # the old poll's answer never landed in the new radar's state
     assert dm._l3_last == {"N0G": "DDC_N0G_2026_10_09_12_00_00"}
     assert [k for _g, k in loaded] == [["DDC_N0G_2026_10_09_12_00_00"]]
 
@@ -266,8 +263,8 @@ def test_downloads_for_a_radar_left_behind_stop(dm, monkeypatch):
     gen = dm._gen
     th = threading.Thread(target=dm._load_l2_files, args=(gen, files))
     th.start()
-    assert _until(lambda: len(done) >= 1)          # the newest file is in, the rest are under way
-    dm._reset()                                    # another radar was chosen
+    assert _until(lambda: len(done) >= 1)
+    dm._reset()
     th.join(5)
     time.sleep(0.5)
     assert len(done) < len(files) and dm.frames == [] and not dm.loading
@@ -284,7 +281,7 @@ def test_engine_remembers_products_a_frame_does_not_have(tmp_path):
     assert e.image(f, "REF", 0) is None
     assert e.known(f, "REF", 0) and e.cached(f, "REF", 0) is None        # a loop doesn't wait on it
     f.l2_path = "volume"
-    f.l2_rev += 1                                  # its volume arrived: no longer known
+    f.l2_rev += 1
     assert not e.known(f, "REF", 0)
     assert e.image(f, "L3G", 0) is None and e.known(f, "L3G", 0)
     f.revision += 1                                # (a Level III product came in)
@@ -325,7 +322,7 @@ def test_level3_waits_for_its_own_volume_while_the_loop_downloads(dm):
     old = Frame("KTLX", t0, l2_path="a")
     dm._insert_frame(old)
     dm.mode = "live"
-    dm._loading = 1                                     # the 12:05 volume is still downloading
+    dm._loading = 1
     prod = SimpleNamespace(awips="N0G", vol_time=t0 + timedelta(minutes=5), time=t0 + timedelta(minutes=6),
                            uid=1)
     dm.attach_l3(prod, dm._gen)
@@ -344,7 +341,7 @@ def test_level3_beyond_the_live_loop_makes_no_frames(dm):
     dm.mode = "live"
     dm.settings["loop_frames"] = 3
     got = []
-    for i in range(5):                                  # newest first, before any volume is in
+    for i in range(5):
         t = t0 - timedelta(minutes=5 * i)
         got.append(dm.attach_l3(SimpleNamespace(awips="N0G", vol_time=t, time=t, uid=i), dm._gen))
     assert got == [True, True, True, False, False] and len(dm.frames) == 3
@@ -368,7 +365,6 @@ def test_archive_level3_waits_for_all_its_volumes(dm):
 
 
 def test_prefix_decodes_only_complete_records_and_sweeps(tmp_path, monkeypatch):
-    """The start of a file being downloaded: whole records only, and only the sweeps that are finished."""
     import bz2
     import struct
     from radarforge.data import level2
@@ -428,8 +424,6 @@ def test_fetch_range_appends(tmp_path, monkeypatch):
 
 
 def test_live_loop_downloads_first_parts_then_the_rest(dm, monkeypatch, tmp_path):
-    # big files come in two parts (the lowest tilts first), small ones whole; no request reaches past a file's
-    # end, every file is counted once, and every frame ends up with its whole file
     t = datetime(2026, 10, 9, 12, tzinfo=timezone.utc)
     sizes = [9_000_000, 1_200_000, 12_000_000, 2_000_000, 8_000_000]
     files = [aws.L2File(f"2026/10/09/KTLX/KTLX20261009_{12 - i:02d}0000_V06", t - timedelta(minutes=5 * i), sz)

@@ -1,8 +1,3 @@
-"""The Models view: weather-model maps drawn in the radar panels (one field per panel), Pivotal-Weather style.
-
-Each panel shows one field of the chosen model run at the chosen forecast hour. The picture is made for the
-part of the map on screen (sharp at any zoom), on worker threads, and swapped in when it's ready.
-"""
 from __future__ import annotations
 
 import math
@@ -26,16 +21,10 @@ class _Relay(QObject):
     done = Signal(object)
 
 
-# Long-lived workers: each keeps its own connection to NOAA's buckets open between maps (a new thread per map
-# meant a new TLS handshake every time). The background pool looks ahead (next hours, other fields) and is
-# kept small so it never holds up the map you asked for.
 _FG = ThreadPoolExecutor(max_workers=4, thread_name_prefix="model-map")
 
 
 class _Ahead:
-    """The look-ahead workers: jobs run lowest priority number first (the hours either side before the rest
-    of the run), and everything they download or decode gives way to the maps on screen."""
-
     def __init__(self, workers=2):
         import heapq
         self._heapq = heapq
@@ -52,7 +41,6 @@ class _Ahead:
             self._cv.notify()
 
     def drop(self, keep):
-        """Forgets queued jobs that [keep](args) says are stale."""
         with self._cv:
             self._q = [j for j in self._q if keep(j[3])]
             self._heapq.heapify(self._q)
@@ -74,15 +62,13 @@ _BG = _Ahead(1)
 
 
 class ModelPicture:
-    """One panel's finished map: colours over a world-km rectangle, plus isolines and barbs."""
-
     def __init__(self, key, image, bounds, values, contours, barbs, label, note=""):
         self.key = key
-        self.image = image                  # QImage (or None: nothing to colour, e.g. contours only)
+        self.image = image
         self.bounds = bounds                # x0, y0, x1, y1 km
-        self.values = values                # (ny, nx) display values behind the image (read-outs)
+        self.values = values
         self.contours = contours            # [(level, Nx2 km)]
-        self.barbs = barbs                  # [(x km, y km, from-direction deg (screen), kt)]
+        self.barbs = barbs
         self.label = label
         self.note = note
 
@@ -108,7 +94,6 @@ def _grid_key(g):
 
 
 def _sample_points(mf, lat0, lon0, bounds, nx, ny):
-    """Row / column of every pixel's centre in the model grid (cached: every field of a run shares it)."""
     key = (_grid_key(mf.grid), round(lat0, 4), round(lon0, 4), tuple(round(b, 2) for b in bounds), nx, ny)
     with _IDX_LOCK:
         hit = _IDX_CACHE.get(key)
@@ -160,13 +145,11 @@ def _resample(src, grid, rc, bilinear):
 
 
 def make_picture(mf: models.ModelField, lat0, lon0, bounds, px_w, px_h, key):
-    """Colours, isolines and barbs of a field for a world rectangle seen at px_w x px_h screen pixels."""
     from . import georaster
     fd = mf.fdef
     native_km = {"hrrr": 3.0, "nam": 3.0, "rap": 13.0, "gfs": 25.0}.get(mf.model, 10.0)
     x0, y0, x1, y1 = bounds
     w_km, h_km = x1 - x0, y1 - y0
-    # as sharp as the screen, but no finer than half the model's own grid
     step = max(w_km / max(px_w, 1), native_km / 2.0, w_km / 1800.0, h_km / 1800.0)
     nx, ny = max(8, int(w_km / step)), max(8, int(h_km / step))
     rc = _sample_points(mf, lat0, lon0, bounds, nx, ny)
@@ -192,7 +175,6 @@ def make_picture(mf: models.ModelField, lat0, lon0, bounds, px_w, px_h, key):
         lat, lon = aeqd_inverse(X, Y, lat0, lon0)
         u = mf_sample(mf, fd.barbs[0], lat, lon)
         v = mf_sample(mf, fd.barbs[1], lat, lon)
-        # which way is north on the map at each barb (the projection turns it a little away from the centre)
         nx_, ny_ = aeqd_forward(np.clip(lat + 0.05, -89.9, 89.9), lon, lat0, lon0)
         north = np.degrees(np.arctan2(nx_ - X, ny_ - Y))
         for i in range(X.size):
@@ -263,7 +245,7 @@ class ModelLayer(QObject):
         self.runs = {}                       # model id -> [(run, hours)]
         self.pictures = {}                   # panel index -> ModelPicture
         self.errors = {}                     # panel index -> message
-        self._fields = {}                    # (model, run, fh, fid) -> ModelField (a few)
+        self._fields = {}
         self._gen = 0
         self._busy = 0
         self._relay = _Relay()
@@ -277,17 +259,17 @@ class ModelLayer(QObject):
         self._runs_timer.start(5 * 60_000)
         self._sem = threading.Semaphore(3)
         self._flock = threading.Lock()
-        self._inflight = {}                  # (model, run, fh, fid) -> Future of a field being computed
-        self._ahead = None                   # what the look-ahead is for: (model, run, fh, fields)
+        self._inflight = {}
+        self._ahead = None
         self._group_timer = QTimer(self)
         self._group_timer.setSingleShot(True)
         self._group_timer.setInterval(2500)
         self._group_timer.timeout.connect(self._fetch_group)
-        self._idx_done = set()               # runs whose index files have been fetched ahead
-        self._spare = {}                     # (panel, key) -> picture made ahead for the hours either side
+        self._idx_done = set()
+        self._spare = {}
         self._spare_lock = threading.Lock()
         self._runs_busy = set()
-        self._runs_failed = {}                # model id -> time of the last search that found nothing
+        self._runs_failed = {}
         self._runs_error = {}                 # model id -> why
 
     # ---------------------------------------------------------------- state
@@ -329,7 +311,6 @@ class ModelLayer(QObject):
         return self.runs.get(self.model_id, [])
 
     def run(self):
-        """(run time, hours) chosen: the saved one if it's still listed, else the newest."""
         rl = self.run_list()
         want = self.settings["model_run"] or ""
         for r, hrs in rl:
@@ -387,13 +368,11 @@ class ModelLayer(QObject):
     # ---------------------------------------------------------------- runs
     def refresh_runs(self, quiet=False):
         mid = self.model_id
-        # one search at a time per model, and after a failed one not again for a minute (no hammering the bucket)
         now = time.time()
         if mid in self._runs_busy or now - self._runs_failed.get(mid, 0.0) < 60:
             return
         self._runs_busy.add(mid)
         if not self.runs.get(mid):
-            # the list found last time: the map starts now, and moves to a newer run if the search finds one
             known = models.cached_runs(models.MODELS[mid])
             if known:
                 self.runs[mid] = known
@@ -482,12 +461,11 @@ class ModelLayer(QObject):
         _FG.submit(work)
 
     def _field(self, mid, run, fh, fid):
-        """The computed field (cached); when another thread is already making it, waits for that one."""
         k = (mid, run, fh, fid)
         with self._flock:
             mf = self._fields.get(k)
             if mf is not None:
-                self._fields[k] = self._fields.pop(k)          # most recently used last
+                self._fields[k] = self._fields.pop(k)
                 return mf
             fut = self._inflight.get(k)
             mine = fut is None
@@ -511,7 +489,6 @@ class ModelLayer(QObject):
         return mf
 
     def prefetch(self, fh):
-        """Make (not draw) an hour's fields ahead of time: the next frame while a loop plays."""
         r, _h = self.run()
         if r is None:
             return
@@ -523,8 +500,6 @@ class ModelLayer(QObject):
 
     # ---------------------------------------------------------------- looking ahead
     def _look_ahead(self):
-        """After a map is up: the hours either side are made in the background (stepping is then instant),
-        the two after that downloaded, and every hour's index of the run fetched."""
         r, hrs = self.run()
         if r is None or not hrs:
             return
@@ -542,7 +517,6 @@ class ModelLayer(QObject):
         def still():
             return self.active and self._ahead == token
 
-        # what each panel shows, to draw its pictures for the hours either side
         lat0, lon0 = self.view.lat0, self.view.lon0
         dpr = self.view.devicePixelRatioF()
         panels = []
@@ -578,7 +552,6 @@ class ModelLayer(QObject):
         for k, h in enumerate(fetch):
             for fid in fids:
                 _BG.submit(2 + k, fetch_hour, token, h, fid)
-        # the index files of the hours around this one (small; each saves a round trip when you get there)
         ik = (mid, r, fh // 12)
         if ik not in self._idx_done:
             self._idx_done.add(ik)
@@ -588,8 +561,6 @@ class ModelLayer(QObject):
                 m = models.MODELS[mid]
                 list(models._pmap(lambda h: _quiet(models.get_idx, m, r, h), near))
             _BG.submit(4, idx_job, token)
-        # then, at the lowest priority, the rest of the run for these fields (ahead first, up to a day of
-        # steps), so playing through the run and stepping far never wait on the network
         far = [hrs[j] for j in range(i + 4, min(len(hrs), i + 28))] + [hrs[j] for j in range(i - 2, max(-1, i - 8), -1)]
         for k, h in enumerate(far):
             for fid in fids:
@@ -597,8 +568,6 @@ class ModelLayer(QObject):
         self._group_timer.start()
 
     def _fetch_group(self):
-        """Still on the same hour after a moment: download the other fields of the same kind (Severe,
-        Surface…) for this hour, so switching between them is quick."""
         token = self._ahead
         if not self.active or token is None:
             return

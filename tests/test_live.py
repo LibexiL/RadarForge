@@ -1,4 +1,3 @@
-"""Live chunk tracker against a fake chunks bucket: gaps, failed downloads, stalls, volume changes."""
 from datetime import datetime, timezone
 
 import pytest
@@ -8,7 +7,7 @@ from radarforge.data import aws, live
 
 class FakeBucket:
     def __init__(self):
-        self.vols = {}            # number -> (stamp, {chunk number: kind})
+        self.vols = {}
         self.fail = set()         # keys whose download fails once
 
     def add(self, vol, stamp, chunks):
@@ -110,7 +109,7 @@ def test_stalled_volume_is_abandoned_for_a_newer_one(env):
     tr.poll()
     b.add(11, "20261004-150600", {1: "S", 2: "I"})                 # the radar moved on; volume 10 never ended
     clock["t"] += live.STALL_S / 2
-    assert tr.poll() == []                                          # (too soon to look for the next volume)
+    assert tr.poll() == []
     clock["t"] += live.STALL_S
     ev = tr.poll()
     assert ev[0]["abandoned"] and ev[0]["complete"] and ev[0]["time"].minute == 0
@@ -126,7 +125,7 @@ def test_leftovers_and_cancel(env):
     b.vols.pop(11)
     tr.poll()
     b.add(11, "20250101-000000", {1: "S", 2: "E"})
-    assert tr.volume == 11 and tr.poll() == []                      # old leftovers ignored
+    assert tr.volume == 11 and tr.poll() == []
     tr.cancelled = True
     b.add(11, "20261004-150500", {1: "S"})
     assert tr.poll() == []
@@ -159,7 +158,6 @@ def test_prune_cache(tmp_path, monkeypatch):
 
 
 def test_new_frames_keep_level3_until_their_own_arrives(qtbot=None):
-    """A new live volume starts without its N0G: it shows the previous volume's until its own comes in."""
     from datetime import timedelta
     from types import SimpleNamespace
     from radarforge.data.frames import Frame
@@ -178,12 +176,10 @@ def test_new_frames_keep_level3_until_their_own_arrives(qtbot=None):
     assert f2.l3["N0G"] is old                      # carried over
     f3 = Frame("KTLX", t0 + timedelta(minutes=20), l2_path="c")
     dm._insert_frame(f3)
-    assert "N0G" not in f3.l3                       # too old to carry (12 minutes)
+    assert "N0G" not in f3.l3
 
 
 def test_newest_volume_search_in_parallel_rounds():
-    """The circular numbering: stamps rise and drop once; the search finds the newest whatever the rotation,
-    in a few rounds of side-by-side listings."""
     for n in (5, 40, 999):
         nums = list(range(1, n + 1))
         for newest in (1, n // 3, n // 2, n):
@@ -205,7 +201,7 @@ def test_newest_volume_near_the_last_one(monkeypatch):
     assert aws._near_volume("KTLX", 998, now) == 2                        # moved on by four, across the wrap
     assert aws._near_volume("KTLX", 500, now) is None                     # nothing there: search properly
     old = datetime(2026, 5, 21, 20, 30, tzinfo=timezone.utc)
-    assert aws._near_volume("KTLX", 998, old) is None                     # a day old: not the newest
+    assert aws._near_volume("KTLX", 998, old) is None
 
 
 def test_latest_level2_lists_only_the_last_stretch(monkeypatch):
@@ -223,7 +219,6 @@ def test_latest_level2_lists_only_the_last_stretch(monkeypatch):
     aws.forget_listings()
     got = aws.latest_level2("KTLX", 3)
     assert [f.key for f in got] == keys[-3:]
-    # only after a recent time (in yesterday's folder just after midnight UTC)
     days = {f"{t:%Y/%m/%d}/KTLX/" for t in (now, now - timedelta(minutes=(3 + 4) * 12))}
     assert asked and asked[0] is not None and asked[0][:16] in days
     n = len(asked)

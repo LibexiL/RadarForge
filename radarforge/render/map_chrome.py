@@ -1,6 +1,3 @@
-"""Each panel's chrome: its title badge and colour bar.
-
-(Part of the map view, RadarView in glview.py.)"""
 from __future__ import annotations
 
 import numpy as np
@@ -18,9 +15,6 @@ class MapChromeMixin:
         return min(fm.horizontalAdvance(p.header or p.product) + 14, p.rect.width() - 8)
 
     def _badge(self, text, font, w, h, radius, align, pad=7):
-        """A rounded label (map panel title, readout, message) drawn once into an image and reused. (Text drawn
-        straight onto the OpenGL surface can come out with jumbled letters on some drivers when the desktop is
-        scaled; an image always looks right.)"""
         dpr = self.devicePixelRatioF()
         key = ("badge", text, font.key(), int(w), int(h), radius, int(align), dpr,
                self.colors["label_bg"].rgba(), self.colors["label_text"].rgba())
@@ -65,7 +59,6 @@ class MapChromeMixin:
             painter.drawImage(QPointF(round(p.rect.center().x() - mw / 2), round(p.rect.center().y() - 14)), img)
 
     def _legend_image(self, ct, width):
-        """The whole colour bar (background, gradient, ticks, units) as one cached image."""
         dpr = self.devicePixelRatioF()
         key = (id(ct), int(width), dpr)
         hit = self._legend_cache.get(key)

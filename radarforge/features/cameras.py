@@ -1,18 +1,3 @@
-"""Street / traffic cameras on the map.
-
-Sources:
-* Caltrans (California) – open data, no key: https://cwwp2.dot.ca.gov/data/dN/cctv/cctvStatusDNN.json
-* State 511 systems built on the IBI platform (New York, Georgia, Idaho, Alaska, Louisiana, Utah, Wisconsin,
-  Arizona, Nevada, Connecticut, Florida) – free developer key per state: https://<site>/api/v2/get/cameras
-* Windy Webcams (worldwide, many traffic cameras) – free API key: https://api.windy.com/webcams/api/v3/webcams
-
-Cameras are drawn only when zoomed in, one small icon per patch of screen, so they don't bury the radar.
-Where a camera says which way it looks (Caltrans and 511 give a direction or "Looking North"-style view names;
-Windy titles sometimes end "› South"), a small view cone shows it - dashed for Windy, where it is a guess.
-
-Live video: Caltrans (streamingVideoURL) and many 511 systems (a view's VideoUrl) publish HLS streams, which the
-camera window plays; Windy says when a webcam has a live stream and gives a link to its player.
-"""
 from __future__ import annotations
 
 import math
@@ -29,10 +14,9 @@ from PySide6.QtGui import QColor, QPen, QPolygonF
 from ..products.geometry import aeqd_forward
 from .bglayer import UA, BackgroundLayer
 
-SHOW_BELOW_KM = 450.0          # cameras appear when the panel is narrower than this
+SHOW_BELOW_KM = 450.0
 CELL_PX = 30.0                 # one icon per CELL_PX square of screen
 
-# state -> (name, 511 site host, rough bounding box lat0, lat1, lon0, lon1)
 IBI_STATES = {
     "NY": ("New York", "511ny.org", (40.4, 45.1, -79.8, -71.8)),
     "GA": ("Georgia", "511ga.org", (30.3, 35.1, -85.7, -80.8)),
@@ -58,14 +42,13 @@ class Camera:
     source: str
     views: list = field(default_factory=list)    # [(label, image url)]
     page: str = ""                               # web page for the camera, if any
-    expires: float = 0.0                         # image URLs stop working after this (Windy), 0 = never
-    facing: list = field(default_factory=list)   # per view: (degrees from north, "look" | "road") or None
-    guess: bool = False                          # facing worked out from a title rather than given
-    videos: list = field(default_factory=list)   # per view: live video (HLS) url or ""
-    live_page: str = ""                          # a web page with a live stream (Windy's player), if any
+    expires: float = 0.0
+    facing: list = field(default_factory=list)
+    guess: bool = False
+    videos: list = field(default_factory=list)
+    live_page: str = ""
 
     def video(self, view: int = 0) -> str:
-        """The live video stream for a view ('' when it has none)."""
         return self.videos[view] if 0 <= view < len(self.videos) and self.videos[view] else ""
 
     @property
@@ -73,7 +56,6 @@ class Camera:
         return any(self.videos) or bool(self.live_page)
 
     def headings(self) -> list:
-        """The different directions this camera's views look (degrees), at most four."""
         out = []
         for f in self.facing:
             if f is not None and all(abs((f[0] - h + 180) % 360 - 180) > 10 for h in out):
@@ -81,7 +63,6 @@ class Camera:
         return out[:4]
 
     def facing_text(self, view: int = 0) -> str:
-        """'Faces north', 'Northbound lanes' or 'Probably faces south (going by its title)'; '' when unknown."""
         f = self.facing[view] if 0 <= view < len(self.facing) else None
         if f is None:
             f = next((x for x in self.facing if x is not None), None)
@@ -100,7 +81,6 @@ class Camera:
 _DIRS = {"n": 0.0, "nne": 22.5, "ne": 45.0, "ene": 67.5, "e": 90.0, "ese": 112.5, "se": 135.0, "sse": 157.5,
          "s": 180.0, "ssw": 202.5, "sw": 225.0, "wsw": 247.5, "w": 270.0, "wnw": 292.5, "nw": 315.0, "nnw": 337.5}
 _WORD = r"(?:north|south|east|west)"
-# a compass direction written out ("north", "north-east", "south west", "north-northwest") or abbreviated (NE, SSW)
 _DIR = rf"(?:{_WORD}(?:[\s-]?{_WORD}){{0,2}}|[NSEW]{{1,3}})"
 _LOOK = [
     rf"(?:looking|facing|look|faces|view(?:ing)?|pointing|aimed|towards?|toward)\s+(?:to(?:wards?)?\s+)?(?:the\s+)?({_DIR})\b",
@@ -126,10 +106,6 @@ def _dir_degrees(word: str):
 
 
 def heading_from_text(text: str):
-    """(degrees from north, "look" | "road") from a camera or view name, or None.
-
-    "Looking North", "facing SE", "› North-West", "(NE)", "west view" -> look; "Northbound", "I-95 NB" -> road.
-    A lone direction inside a name ("North Main St", "N 5th Ave") is not read as one."""
     if not text:
         return None
     whole = text.strip().rstrip(".")
@@ -140,7 +116,7 @@ def heading_from_text(text: str):
     for pat in _LOOK:
         for m in re.finditer(pat, text, re.IGNORECASE):
             raw = m.group(1)
-            if raw.isalpha() and len(raw) <= 3 and not raw.isupper():     # "to the e..." - abbreviations in capitals only
+            if raw.isalpha() and len(raw) <= 3 and not raw.isupper():
                 continue
             d = _dir_degrees(raw)
             if d is not None:
@@ -162,7 +138,6 @@ def compass_word(deg: float) -> str:
 
 
 def _stream(v) -> str:
-    """A usable stream address: an http(s) url, not 'Not Reported' / null."""
     v = str(v or "").strip()
     return v if v.lower().startswith(("http://", "https://")) else ""
 
@@ -210,7 +185,6 @@ def parse_ibi(js, state: str) -> list:
         if lat is None or lon is None:
             continue
         name = rec.get("Location") or rec.get("Name") or "Camera"
-        # the camera's own direction of travel ("Northbound"; "Both Directions" / "Unknown" say nothing)
         cam_dir = heading_from_text(str(rec.get("Direction") or "")) or heading_from_text(name)
         if cam_dir is None:
             d = _dir_degrees(str(rec.get("Direction") or "").strip())
@@ -261,7 +235,6 @@ def box_near(box, lat, lon, km):
 
 
 def declutter(sx, sy, cell=CELL_PX):
-    """Indices to draw (one per screen cell) and, for each, how many cameras share its cell."""
     if len(sx) == 0:
         return [], []
     keys = np.floor(sx / cell).astype(np.int64) * 100003 + np.floor(sy / cell).astype(np.int64)
@@ -277,7 +250,7 @@ class CamerasOverlay(BackgroundLayer):
         super().__init__(settings, parent, tick_ms=30_000)
         self.view = view
         self.cams: dict = {}               # source key -> [Camera]
-        self._shown = []                   # (x, y, Camera, count) drawn last
+        self._shown = []
         self._xy = None
         self._windy_center = None
         self._lock = threading.Lock()
@@ -363,7 +336,6 @@ class CamerasOverlay(BackgroundLayer):
         self._store("windy", cams)
 
     def refresh_camera(self, cam):
-        """Fresh image URLs for a Windy camera whose links have expired (others never expire)."""
         if not cam.expires or time.time() < cam.expires:
             return cam
         key = (self.keys().get("windy") or "").strip()
@@ -416,7 +388,6 @@ class CamerasOverlay(BackgroundLayer):
 
     @staticmethod
     def _draw_cones(painter, cx, cy, cam):
-        """A small view cone per direction the camera looks: solid when the agency says so, dashed for a guess."""
         heads = cam.headings()
         if not heads:
             return
@@ -435,10 +406,8 @@ class CamerasOverlay(BackgroundLayer):
         for hdg in heads:
             path = QPainterPath()
             a0, a1 = math.radians(hdg - half), math.radians(hdg + half)
-            # screen y points down; heading 0 = up (north)
             path.moveTo(cx + r0 * math.sin(a0), cy - r0 * math.cos(a0))
             path.lineTo(cx + r1 * math.sin(a0), cy - r1 * math.cos(a0))
-            # Qt arcs: 0 deg = 3 o'clock, counter-clockwise positive
             path.arcTo(QRectF(cx - r1, cy - r1, 2 * r1, 2 * r1), 90 - (hdg - half), -2 * half)
             path.lineTo(cx + r0 * math.sin(a1), cy - r0 * math.cos(a1))
             path.closeSubpath()
@@ -446,7 +415,6 @@ class CamerasOverlay(BackgroundLayer):
         painter.restore()
 
     def _sprites(self, view):
-        """Camera icons drawn once (one camera / several at one spot) and stamped onto the map."""
         dpr = view.devicePixelRatioF() if hasattr(view, "devicePixelRatioF") else 1.0
         if getattr(self, "_sprite_dpr", None) != dpr:
             from PySide6.QtGui import QImage, QPainter
@@ -469,7 +437,6 @@ class CamerasOverlay(BackgroundLayer):
                     p.drawEllipse(QPointF(cx + 6, cy - 5), 2.2, 2.2)
                 p.end()
                 out.append(img)
-            # a red "live" dot, stamped on top of cameras with live video
             img = QImage(int(18 * dpr), int(16 * dpr), QImage.Format_ARGB32_Premultiplied)
             img.setDevicePixelRatio(dpr)
             img.fill(0)
@@ -495,7 +462,6 @@ class CamerasOverlay(BackgroundLayer):
         return None
 
     def near(self, x, y, tol):
-        """Cameras drawn near world point x, y: those within a few pixels' reach, nearest first."""
         if not self._shown:
             return []
         hits = sorted((math.hypot(cx - x, cy - y), id(c), c) for cx, cy, c, _n in self._shown

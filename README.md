@@ -1,8 +1,11 @@
 # RadarForge
 
-A fast, GR2Analyst-style **NEXRAD weather radar viewer** for **Windows and Linux**.
+A fast, GR2Analyst-style **NEXRAD weather radar viewer** for **Windows and Linux** – and on your phone with
+**[RadarForge for Android](https://github.com/LibexiL/RadarForge-Android)**.
 Live and archived Level II / Level III data, 1–6 linked panels, derived products, GRLevelX
 placefiles and colour tables, cross sections, a 3-D storm view, warnings, and themes.
+
+**100% free and open source** (MIT licence). No account, no ads, no subscription.
 
 ![RadarForge showing the 2013 Moore, OK tornado: reflectivity, storm-relative velocity, correlation coefficient and azimuthal shear with warnings and Level III storm tracks](docs/screenshot.png)
 
@@ -15,6 +18,10 @@ placefiles and colour tables, cross sections, a 3-D storm view, warnings, and th
 | **`RadarForge-Setup-<version>.exe`** – run it, click through, done. No Python needed, no admin rights. | **`RadarForge-<version>-x86_64.AppImage`** – install `libfuse2` (Ubuntu 24.04 / Mint 22: `libfuse2t64`) once, right-click → Properties → *Allow executing as program* (or `chmod +x`), then double-click. |
 
 Windows may show *"Windows protected your PC"* for a new download: click **More info → Run anyway**.
+
+**On Android?** Get **RadarForge for Android** from its
+[Releases page](https://github.com/LibexiL/RadarForge-Android/releases) – live radar with 1, 2 or 4 panels,
+loops, warnings, model maps, winter and hurricane layers, and the same themes and colour tables.
 
 **Prefer installing from source?** Download **Source code (zip)**, extract it, and open the folder for your computer:
 
@@ -74,7 +81,8 @@ keep the extracted files together – everything else is the program itself, sha
   were then, and newly issued warnings flash on the map for a few seconds.
 * **Storm reports**: NWS local storm reports plus Spotter Network reports for the last 1–24 hours,
   with type filters. Live reports fade as they get older.
-* **Storm chasers**: live Spotter Network positions with the direction they're driving.
+* **Storm chasers**: live Spotter Network positions with the direction they're driving. Follow the chasers you
+  pick (the **Chasers** tab beside **Storms**): where each one is, how far away, *Go to* and *Keep centred*.
 * **SPC**: the day 1, 2 or 3 convective outlook – categorical risk, or the tornado, wind and hail
   probabilities (days 1–2; day 3 has the any-severe probability), with significant-severe areas hatched – and
   mesoscale discussions (click inside one to read it).
@@ -83,13 +91,16 @@ keep the extracted files together – everything else is the program itself, sha
   lightning-density map.
 * **MRMS swaths**: rotation tracks, hail size (MESH) and rainfall totals from NOAA's Multi-Radar
   Multi-Sensor system – for the time shown, so they work with archive cases too.
-* **Street cameras**: traffic cameras on the map when zoomed in – click one for its picture (California
+* **Street cameras**: traffic cameras on the map when zoomed in – click one for its picture or live video (California
   built in; other states' 511 systems and Windy webcams with a free key).
 * **Surface observations**: ASOS station plots (temperature, dew point, sky, wind barb); hover for the METAR.
 * **Model soundings**: right-click anywhere → Skew-T, hodograph, CAPE, shear, helicity and storm motion
   from the RAP, HRRR, NAM or GFS. One click makes the Bunkers right-mover your storm motion.
+* **Storm track cones**: every strong storm gets a cone showing where it's headed over the next hour, with the
+  clock time every 15 minutes.
 * **Storm track tool**: click a storm and drag its arrow to see when it reaches the towns ahead –
   and you. One click turns the track into the storm motion for SRV.
+* **Pen**: draw on the map (the pen on the left toolbar); **Ctrl+Z** undoes the last line.
 * **Saved locations with alerts**: my location plus any places you add. For each, choose which
   warnings and watches to be told about, and storm reports or lightning within so many miles; get a
   sound, a desktop notification and/or a pop-up.
@@ -107,9 +118,11 @@ keep the extracted files together – everything else is the program itself, sha
   clouds and rain shafts lit by the sun where it really was at the scan time (or any time of day), over fields
   and section roads with the storm's shadow, haze and lightning, seen from the ground or from the air.
 * **Movable panels with drop zones**: drag any tool panel to a new spot, stack panels as tabs, or float them.
-* **Themes**: seven built-in themes (including a light one, a GR-style classic and the pre-1.22 RadarForge Classic), theme files you can
+* **Themes**: seven built-in themes (including a light one, Graphite and the original RadarForge Classic), theme files you can
   share, and an editor to make your own.
 * **Radar sites on the map**: click any radar to switch to it.
+
+![RadarForge's 3-D storm view: the 30, 50 and 65 dBZ surfaces of the 2013 Moore, OK storm over the lowest tilt](docs/3d-view.jpg)
 
 ## Requirements
 
@@ -310,10 +323,10 @@ Every feature has one home:
 |---|---|
 | **File** | open files, the archive, export pictures and loops, settings |
 | **View** | panel layout; *Radar display*: smoothing, dealiasing, Σ trail, velocity noise filter, colour tables; *Screen*: colour bars, linked cursor, hover details, theme, map colours, reset view, full screen |
-| **Radar** | *Radar*: choose a radar, favourites; *Data*: live data and reload, live data source, past data (archive), open files; *Loop & tilt*: loop length, frames, tilts, storm motion |
+| **Radar** | *Radar*: choose a radar, favourites; *Data*: live data and reload, live data source, past data (archive), open files; *Loop & tilt*: loop length, frames, tilts |
 | **Models** | the Models / Radar views, the model, jump to a region, newest run, forecast hours |
 | **Layers** | presets; **Severe** (warning types, storm reports & chasers, SPC, storm tools, severe model maps), **Winter**, **Tropical**; then warnings, radar overlays, satellite / MRMS / observations, map; placefiles |
-| **Tools** | mouse tools (pan, cross section, measure, track, 3-D), storm analysis (flags, follow, rotation history, sounding, cell tables), and my location & saved places |
+| **Tools** | mouse tools (pan, cross section, measure, track, 3-D, undo / clear drawings), storm analysis (storm motion, flags, follow, rotation history, sounding, cell tables), and my location & saved places |
 | **Panels** | show or hide each side and tool panel, lock or reset the layout |
 | **Help** | Getting started (a one-page tour, also shown the first time RadarForge starts), shortcuts (**F1**), the radar guide, learn mode, the optional-components check, check for updates, about |
 
@@ -368,11 +381,12 @@ A complete example is [docs/example.rftheme](docs/example.rftheme).
 ### Settings
 
 **File → Settings** (**Ctrl+,**) has: General (units, start-up, mouse, automatic update check), Display (smoothing, dealiasing,
-Σ trail, velocity noise filter, colour bars), Loop & live, Data layers (satellite channel and opacity,
-lightning time window, MRMS product and opacity, street camera keys), Alerts (sound, volume, my-location
-alerts, saved places), Environment (0 °C / −20 °C heights for MESH/POSH), Colour tables, Warnings (a line
-for each warning type and threat level), Themes, Map style (roads, borders, radar sites, cities and
-fonts) and Performance (memory caches and how much memory is in use, graphics info, log file).
+Σ trail, velocity noise filter, colour bars, the 0 °C / −20 °C heights for hail size), Loop & live, Data layers
+(satellite channel and opacity, lightning time window, MRMS product and opacity, street camera keys), Alerts &
+warnings (sound, volume, my-location alerts, saved places, going to the nearest warning, how long new warnings
+flash), Colour tables, Warning colours (a line for each warning type and threat level), Themes, Map style (roads,
+borders, radar sites, cities and fonts) and Performance (memory caches and how much memory is in use, graphics
+info, log file).
 
 ### Products
 
@@ -421,7 +435,7 @@ looks stuck, **F5** (Radar → Reload live data) starts the feed again.
 | **Uses a lot of memory** | **Settings → Performance** shows how much RadarForge is using. A 10-frame loop (the default) with 6 panels needs about 1–1.5 GB (more with longer loops). Lower **Rendered image cache** there, or the loop length (**frames** beside the timeline), to use less. |
 | **Everything is slow** | **Settings → Performance** shows the OpenGL renderer. *llvmpipe* or *Software* means the GPU driver isn't being used – update it, then start once with `--gl-reset`. |
 | **A panel is gone / messy layout** | **Panels** menu to show it again, or **Panels → Reset panel layout**. |
-| **Dashed coloured circles that look like range rings** | That's the Level III melting layer (**Map → Melting layer**). Real range rings are grey and labelled. |
+| **Dashed coloured circles that look like range rings** | That's the Level III melting layer (**Layers → Winter → Melting layer**). Real range rings are grey and labelled. |
 | **Live data or downloads fail** | Check your internet connection / firewall – RadarForge reads from `unidata-nexrad-level2.s3.amazonaws.com`. Archive files already downloaded and local files still work offline. |
 | **Anything else** | Look at the log file (see [Where things are stored](#where-things-are-stored)) or start RadarForge with a console window (see [Running](#running)). If the window ever stops responding for 10 s, the log also records what the program was doing. |
 

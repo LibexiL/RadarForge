@@ -1,4 +1,3 @@
-"""Core tests (no network, no GPU). Run: python -m pytest tests"""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -63,7 +62,6 @@ def test_dealias_recovers_aliased_field():
     aliased = ((true + nyq) % (2 * nyq)) - nyq
     out = dealias_region(aliased, nyq)
     good = np.abs(out - true) < 1.0
-    # a constant multiple of 2*nyq is ambiguous; allow for it
     good |= np.abs(out - true - 2 * nyq) < 1.0
     assert good.mean() > 0.97
 
@@ -117,7 +115,6 @@ def test_velocity_filter_removes_noise_keeps_weather():
     nyq = 26.0
     v = np.full((360, 400), np.nan, np.float32)
     ref = np.full(v.shape, np.nan, np.float32)
-    # smooth "storm" with strong echo, including a tight couplet
     v[100:200, 50:250] = 15.0
     ref[100:200, 50:250] = 45.0
     v[140:150, 140:150] = 25.0
@@ -219,7 +216,6 @@ def test_workspace_layout_ops():
         return "(" + "|".join(st["keys"]) + ")" if st["t"] == "stack" else "MAP"
 
     assert tree() == "h[MAP,v[(a|b|c|d)]]" or "MAP" in tree()
-    # split a panel off below another, tab it back, put one at the left edge
     ws._take_key("b")
     ws._insert(["b"], Zone("stack", "bottom", ws.stack_of("a")))
     assert ws.stack_of("b") is not ws.stack_of("a")
@@ -247,7 +243,6 @@ def test_workspace_layout_ops():
 
 
 def test_gl_attempt_order(monkeypatch):
-    """The Linux choices (X11 / software fallbacks) – checked on every OS."""
     from radarforge import gl_setup
     monkeypatch.setattr(gl_setup, "IS_LINUX", True)
     order = gl_setup.attempt_order("x11", "core", None)
@@ -269,14 +264,12 @@ def test_windows_folders_and_graphics_order(monkeypatch):
     assert settings_dir.as_posix().endswith("AppData/Roaming/RadarForge")
     assert cache_dir.as_posix().endswith("AppData/Local/RadarForge/cache")
     monkeypatch.setattr(gl_setup, "IS_LINUX", False)
-    # Linux-only choices (X11, software rendering) are ignored on Windows
     order = gl_setup.attempt_order("x11", "core", "x11-software")
     assert order == [("native", "core"), ("native", "core-msaa"), ("native", "compat")]
     assert not gl_setup._wayland_session()
 
 
 def test_warning_colors_and_visibility(tmp_path):
-    """NWS default colours, custom colours, and hidden types never show hover text."""
     import numpy as np
     from pathlib import Path
     _qapp()
@@ -312,7 +305,6 @@ def test_warning_colors_and_visibility(tmp_path):
 
 
 def test_warning_line_variants(tmp_path):
-    """Warning lines: threat-level codes from NWS tags, per-code colour/width/style."""
     from pathlib import Path
     from radarforge.config import Settings
     from radarforge.features import warnings as w
@@ -340,7 +332,7 @@ def test_warning_line_variants(tmp_path):
     s["warning_lines"] = {"TORR": {"color": "#ff00ff", "width": 3.5, "kind": "solid"}, "SVR": {"kind": "zigzag"}}
     assert w.line_style(s, "TORR") == ((255, 0, 255), 3.5, "solid")
     assert w.line_style(s, "SVR")[2] == "solid"                            # unknown style -> default
-    s["warning_colors"] = {"Tornado Warning": "#00ff00"}                   # 1.5.0 setting still honoured
+    s["warning_colors"] = {"Tornado Warning": "#00ff00"}
     assert w.line_style(s, "TOR")[0] == (0, 255, 0) and w.line_style(s, "TORP")[0] == (255, 0, 255)
     a = w.Alert("Tornado Warning", [], "x", None, None, variant="TORP")
     assert a.style[3] == 13 and a.variant_label == "Tornado - PDS"

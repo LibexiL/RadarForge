@@ -1,4 +1,3 @@
-"""The drawer: one page at a time, folding away, switch pages, and its remembered state (no network)."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -14,7 +13,7 @@ def test_drawer_pages_fold_and_state():
     assert d.is_open() and d.current_key() == "products"
     assert d.show_key("winter") and d.current_key() == "winter" and d.is_open("winter")
     assert not d.is_open("products") and not d.show_key("nope")
-    d._nav_clicked("weather")                       # the page already showing: fold away
+    d._nav_clicked("weather")
     assert not d.is_open() and not d.body.isVisibleTo(d)
     d._nav_clicked("radar")
     assert d.is_open("products")

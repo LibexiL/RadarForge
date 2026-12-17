@@ -1,5 +1,3 @@
-"""The Chasers panel: the storm chasers you follow (Spotter Network), where each one is and how fresh that is,
-with Go to, Keep centred and Unfollow, and a box to follow anyone in the feed by name."""
 from __future__ import annotations
 
 import math
@@ -19,7 +17,6 @@ UNIT_KM = {"km": 1.0, "mi": 1.609344, "nm": 1.852}
 
 
 def place_text(maps, x, y, units="mi") -> str:
-    """'8 mi SW of Norman' (from the nearest town of 1,000 or more on the map), '' when there's none near."""
     xy = getattr(maps, "city_xy", None)
     if xy is None or len(xy) == 0:
         return ""
@@ -194,7 +191,6 @@ class ChasersPanel(QWidget):
         self.refresh()
 
     def _follow_centred(self):
-        """Keep centred: the map follows that chaser's newest position (live data)."""
         name = self.main.settings["chaser_keep_centred"] or ""
         if not name or not self.main.chasers.is_live():
             return

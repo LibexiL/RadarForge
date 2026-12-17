@@ -1,4 +1,3 @@
-"""Memory: compressed gate codes, live sweeps that drop their radials, honest image-cache accounting."""
 import json
 import pickle
 import sys
@@ -23,7 +22,7 @@ def test_moment_field_packs_and_unpacks():
     assert mf.packed_bytes < a.nbytes / 3                        # mostly empty radar data packs well
     r = mf.raw
     assert r.dtype == np.uint8 and r.shape == a.shape and np.array_equal(r, a)
-    assert not r.flags.writeable                                 # shared: nobody may change it in place
+    assert not r.flags.writeable
     assert mf.raw is r                                           # stays unpacked while in use
     assert mf.ngates == 1000 and mf.max_range == pytest.approx(2.125 + 0.25 * 999.5)
     v = mf.values()
@@ -49,7 +48,7 @@ def test_unpacked_codes_stay_within_budget(monkeypatch):
     for f in fields:
         f.raw
     assert level2.unpacked_bytes() <= 2_000_000 + 360_000
-    assert fields[0]._raw is None and fields[-1]._raw is not None        # the oldest were packed away again
+    assert fields[0]._raw is None and fields[-1]._raw is not None
     assert np.array_equal(fields[0].raw, _field(seed=0))                  # and unpack again on use
 
 
@@ -115,8 +114,6 @@ def test_engine_counts_everything_an_image_holds(tmp_path):
 
 
 def test_engine_keeps_a_whole_loop_of_full_size_images(tmp_path, monkeypatch):
-    """The loop on screen stays cached whatever its images weigh: a 4-panel, 20-scan loop of full-resolution
-    scans (over 5 MB each) used to overflow a budget that counted 3 MB an image and be remade on every pass."""
     from radarforge.config import Settings
     from radarforge.products import engine as eng
     from radarforge.products.engine import ProductEngine, SweepImage
@@ -130,7 +127,7 @@ def test_engine_keeps_a_whole_loop_of_full_size_images(tmp_path, monkeypatch):
     for i in range(80):
         e._put((i, 0, "REF", 0, ()), SweepImage((i, 0, "REF", 0, ()), "REF", np.zeros((720, 1832), np.float32),
                                                 az, az, az, 2.0, 0.25, 0.5, False, None))
-    assert len(e._cache) == 80                       # 80 x 5.3 MB: well past the 300 MB setting
+    assert len(e._cache) == 80
 
 
 def test_engine_forgets_departed_frames_and_old_revisions(tmp_path):
@@ -147,7 +144,7 @@ def test_engine_forgets_departed_frames_and_old_revisions(tmp_path):
     e._tilt_cache[(1, 0)] = ["old"]
     e._tilt_cache[(1, 1)] = ["new"]
     e._tilt_cache[(2, 0)] = ["gone"]
-    e.forget_frames([F(1, 1)])                          # frame 2 left the loop; frame 1 is at revision 1 now
+    e.forget_frames([F(1, 1)])
     assert set(e._cache) == {(1, 1, "REF", 0, ()), ("L3", 7, "NST", False)}
     assert set(e._tilt_cache) == {(1, 1)}
     assert e._bytes == sum(e._sizes.values())

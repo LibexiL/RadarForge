@@ -1,5 +1,3 @@
-"""1.33.0: map layers drawn once and reused (freezing line, placefiles, lightning, reports...), the freezing line
-following the loop's hour, one HRRR download per grid, and failed archive downloads not retried every scan."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -52,18 +50,18 @@ def test_picture_is_stamped_slid_stretched_and_redrawn():
     assert len(calls) == 1
     x0, y0, x1, y1 = calls[0]                     # drawn a quarter of the view past each side
     assert (x1 - x0) == pytest.approx(400 * 1.5 / 2.0) and (y1 - y0) == pytest.approx(300 * 1.5 / 2.0)
-    _paint(pic, vt, "k", draw)                     # the same view again (a loop playing): stamped
+    _paint(pic, vt, "k", draw)
     _paint(pic, ViewTransform(rect, 20.0, -10.0, 2.0), "k", draw)       # panned 40 px: slid, not drawn
     assert len(calls) == 1
     _paint(pic, ViewTransform(rect, 200.0, 0.0, 2.0), "k", draw)        # panned past the margin: drawn
     assert len(calls) == 2
     _paint(pic, ViewTransform(rect, 200.0, 0.0, 2.0), "other", draw)    # what it shows changed: drawn
     assert len(calls) == 3
-    _paint(pic, ViewTransform(rect, 200.0, 0.0, 2.4), "other", draw)    # zooming: stretched for now
+    _paint(pic, ViewTransform(rect, 200.0, 0.0, 2.4), "other", draw)
     assert len(calls) == 3
     time.sleep(PictureCache.SETTLE_S + 0.05)
     QApplication.processEvents()
-    assert redraws                                 # asked for the map to be drawn again once zooming paused
+    assert redraws
     _paint(pic, ViewTransform(rect, 200.0, 0.0, 2.4), "other", draw)
     assert len(calls) == 4                         # ... and then drawn sharp
     _paint(pic, ViewTransform(rect, 200.0, 0.0, 20.0), "other", draw)   # a big jump in zoom: drawn at once
@@ -81,7 +79,7 @@ def test_panels_of_different_sizes_keep_their_own_pictures():
     for _ in range(3):
         _paint(pic, a, "k", draw)
         _paint(pic, b, "k", draw, w=200)
-    assert len(n) == 2                             # (one slot for both used to make them redraw each other)
+    assert len(n) == 2
 
 
 # --------------------------------------------------------------------------- the freezing line
@@ -89,7 +87,7 @@ def _grid(center, t, offset=0.0):
     from radarforge.features.winter import SurfaceGrid
     n = 120
     y = np.linspace(1, -1, n)[:, None] * np.ones((1, n))
-    t2f = (32.0 + 20.0 * y + offset).astype(np.float32)      # 32 °F across the middle (shifted by offset)
+    t2f = (32.0 + 20.0 * y + offset).astype(np.float32)
     return SurfaceGrid(np.zeros((n, n), np.int8), t2f, t, 480.0, center, f"HRRR test {offset}")
 
 
@@ -181,7 +179,7 @@ def test_one_hrrr_download_per_grid(monkeypatch):
     gate.set()
     for th in threads:
         th.join(5)
-    assert len(calls) == 1                         # the freezing line and every scan's PTYPE asked at once
+    assert len(calls) == 1
     assert len(out) == 4 and all(g is out[0] for g in out)
 
 
@@ -229,7 +227,7 @@ def test_placefile_picks_the_same_items_and_draws_once(monkeypatch):
         m.frame_time = t
         vt = ViewTransform(QRectF(0, 0, 400, 300), 0.0, 0.0, 400 / km_across)
         return [it.hover for _pf, it in m._visible_items(vt, view)]
-    assert shown(500, None) == ["near", "early", "late"]                   # zoomed out: threshold 50 nm hides one
+    assert shown(500, None) == ["near", "early", "late"]
     assert shown(60, None) == ["near", "only zoomed in", "early", "late"]
     assert shown(60, utc(2026, 12, 16, 18, 10)) == ["near", "only zoomed in", "early"]
     assert shown(60, utc(2026, 12, 16, 18, 40)) == ["near", "only zoomed in", "late"]
@@ -246,11 +244,11 @@ def test_placefile_picks_the_same_items_and_draws_once(monkeypatch):
         m.paint(p, vt, None, view)
         p.end()
     paint(utc(2026, 12, 16, 18, 10))
-    paint(utc(2026, 12, 16, 18, 20))              # another scan, the same items apply: stamped
+    paint(utc(2026, 12, 16, 18, 20))
     assert len(draws) == 1
-    paint(utc(2026, 12, 16, 18, 40))              # "late" now applies instead of "early": drawn again
+    paint(utc(2026, 12, 16, 18, 40))
     assert len(draws) == 2
-    assert m.hover(0.0, 0.0, 30.0) is not None    # hovering still finds the lines near the radar
+    assert m.hover(0.0, 0.0, 30.0) is not None
 
 
 # --------------------------------------------------------------------------- archive downloads that fail
@@ -276,7 +274,7 @@ def test_failed_report_and_history_downloads_are_not_retried_every_scan(monkeypa
     ov = W.WarningsOverlay(s, lambda: {})
     t0 = utc(2026, 12, 16, 18, 0)
 
-    def play():                                    # a loop's six scans, 4 minutes apart (as _show_frame does)
+    def play():
         for i in range(6):
             t = t0 + timedelta(minutes=4 * i)
             ov.set_archive_time(t)
@@ -287,10 +285,10 @@ def test_failed_report_and_history_downloads_are_not_retried_every_scan(monkeypa
                 time.sleep(0.01)
     play()
     first = dict(calls)
-    assert first["lsr"] == 1 and 1 <= first["hist"] <= 2      # (the first scan's own span, then the loop's)
+    assert first["lsr"] == 1 and 1 <= first["hist"] <= 2
     play()
     play()
-    assert calls == first                          # not asked again for every scan while it keeps failing
+    assert calls == first
 
 
 def test_unused_pictures_are_let_go():
@@ -300,9 +298,9 @@ def test_unused_pictures_are_let_go():
     assert len(pic._slots) == 3
     now = __import__("time").monotonic()
     PictureCache.sweep(now + PictureCache.IDLE_S + 1)
-    assert len(pic._slots) == 1                    # the newest stays (coming back after a pause)
+    assert len(pic._slots) == 1
     PictureCache.sweep(now + PictureCache.OFF_S + 1)
-    assert len(pic._slots) == 0                    # the layer wasn't drawn for minutes (switched off)
+    assert len(pic._slots) == 0
 
 
 def test_county_based_warnings_drawn_once_then_stamped():
@@ -343,9 +341,9 @@ def test_the_map_and_a_scan_file_share_a_radars_grid():
     site = get_site("KTLX")
     t = utc(2026, 12, 16, 20, 10)
     file_pos = (35.33305740356445, -97.27748107910156)              # KTLX's own files
-    assert (round(site.lon, 3), round(file_pos[1], 3)) == (-97.278, -97.277)    # (rounded apart, they were 2 grids)
+    assert (round(site.lon, 3), round(file_pos[1], 3)) == (-97.278, -97.277)
     assert winter.grid_key(*file_pos, t) == winter.grid_key(site.lat, site.lon, t)
-    assert winter.canonical(10.0, 10.0) == (10.0, 10.0)             # nowhere near a radar: left as it is
+    assert winter.canonical(10.0, 10.0) == (10.0, 10.0)
 
 
 def test_ptype_images_are_remade_only_for_their_own_grid(monkeypatch):
@@ -368,17 +366,17 @@ def test_ptype_images_are_remade_only_for_their_own_grid(monkeypatch):
         with winter._LOCK:
             winter._GRIDS[key] = _grid(winter.canonical(*site), key[2])
             winter.VERSION[0] += 1
-    put(utc(2026, 12, 16, 22))                                       # another hour (or the freezing line's)
+    put(utc(2026, 12, 16, 22))
     assert ProductEngine._key(e, F(), "PTYPE", 0) == k0              # this scan's image stays
     put(F.time)                                                      # its own hour's grid arrives
-    assert ProductEngine._key(e, F(), "PTYPE", 0) != k0              # now it's made with it
+    assert ProductEngine._key(e, F(), "PTYPE", 0) != k0
 
 
 def test_line_simplification_stays_close():
     from radarforge.features.winter import _decimate
     rng = np.random.default_rng(2)
     ang = np.cumsum(rng.normal(0, 0.5, 4000))
-    pts = np.cumsum(np.stack([np.cos(ang), np.sin(ang)], 1) * 1.5, axis=0)     # a wiggly 1.5 km-step line
+    pts = np.cumsum(np.stack([np.cos(ang), np.sin(ang)], 1) * 1.5, axis=0)
     for tol in (0.3, 1.2, 2.4):
         q = _decimate(pts, tol)
         assert len(q) < len(pts) and (q[0] == pts[0]).all() and (q[-1] == pts[-1]).all()

@@ -1,10 +1,3 @@
-"""The drawer: every side panel in one place, at the right of the map.
-
-A column of big buttons down its right edge picks what it shows - Radar (products and tilts), Layers, Weather
-(Severe, Winter and Tropical behind one switch), Alerts, Storms and Models. Clicking the button that's already on
-folds the drawer away, giving the map the whole window; clicking any button opens it again. Only one thing shows
-at a time: no stacks of tabs.
-"""
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QSize, Qt, Signal
@@ -16,9 +9,6 @@ from . import icons
 
 
 class _Slot(QStackedWidget):
-    """Holds one panel - or, while the panel is out of the drawer (a window of its own, or docked by the map), a
-    note saying so with a button to put it back."""
-
     def __init__(self, key, title, widget, put_back):
         super().__init__()
         self.key, self.panel = key, widget
@@ -57,7 +47,6 @@ class _Slot(QStackedWidget):
 
 
 class _Head(QWidget):
-    """The drawer's title line: drag it out of the drawer to give the panel a window of its own."""
     dragged_out = Signal(QPoint)
 
     def __init__(self):
@@ -85,7 +74,6 @@ class _Head(QWidget):
 
 
 class _Switch(QWidget):
-    """Several panels behind a segmented switch (Weather: Severe | Winter | Tropical)."""
     changed = Signal(str)
 
     def __init__(self, parts):
@@ -135,18 +123,16 @@ class _Switch(QWidget):
 
 
 class Drawer(QWidget):
-    """[sections]: [(key, label, icon, tip, [(panel key, title, widget)])] - one panel shows it directly, several
-    get a switch along the top."""
     toggled = Signal(bool)            # opened / folded away
-    shown = Signal(str)               # the panel key now showing
-    popOut = Signal(str, QPoint)      # take this panel out of the drawer (a window of its own, at this point)
+    shown = Signal(str)
+    popOut = Signal(str, QPoint)
     putBack = Signal(str)             # the panel out of the drawer should come back
 
     def __init__(self, sections, parent=None):
         super().__init__(parent)
         self.setObjectName("drawer")
         self._open = True
-        self._sections = {}           # section key -> (index, widget, [panel keys])
+        self._sections = {}
         self._where = {}              # panel key -> section key
         self._titles = {}
         self._actions = {}
@@ -155,7 +141,6 @@ class Drawer(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
-        # the content: a title line and the section
         self.body = QFrame()
         self.body.setObjectName("drawerBody")
         bl = QVBoxLayout(self.body)
@@ -239,7 +224,6 @@ class Drawer(QWidget):
         return list(self._where)
 
     def current_key(self):
-        """The panel key showing (inside a switch: its current part)."""
         _i, w, parts = self._sections[self._current]
         return w.current() if isinstance(w, _Switch) else parts[0]
 
@@ -288,7 +272,6 @@ class Drawer(QWidget):
         self.shown.emit(self.current_key())
 
     def show_key(self, panel_key):
-        """Open the drawer at a panel (e.g. "warnings", or "winter" inside Weather)."""
         sec = self._where.get(panel_key)
         if sec is None:
             return False
@@ -299,7 +282,6 @@ class Drawer(QWidget):
         return True
 
     def action(self, panel_key):
-        """A checkable action showing / folding a panel (for menus and shortcuts)."""
         a = self._actions.get(panel_key)
         if a is None:
             a = QAction(self._titles.get(panel_key, panel_key), self)
@@ -326,7 +308,6 @@ class Drawer(QWidget):
         return s is not None and s.is_out()
 
     def take_out(self, panel_key):
-        """The panel's widget, taken out (its page shows a note meanwhile)."""
         s = self._slots[panel_key]
         w = s.panel
         s.take_out()
@@ -336,7 +317,6 @@ class Drawer(QWidget):
         self._slots[panel_key].put_back(widget)
 
     def retint(self):
-        """New theme: the buttons' icons in the new text colour."""
         for b in self.nav_btns.values():
             b.setIcon(icons.icon(b.property("iconName")))
         self._close_btn.setIcon(icons.icon("close"))

@@ -1,9 +1,3 @@
-"""A map layer drawn once into a picture a little bigger than the view, then reused.
-
-A loop playing, or the map redrawing for any other reason, just stamps the picture; panning slides it (it reaches
-a quarter of the view past each side); zooming stretches it until zooming pauses, then it's drawn again sharp.
-Used by layers that are slow to draw and don't change from one scan to the next: county-based warnings (a winter
-outbreak covers hundreds of counties) and the freezing line."""
 from __future__ import annotations
 
 import time
@@ -15,8 +9,6 @@ from PySide6.QtGui import QImage, QPainter
 
 
 class GrownTransform:
-    """A view transform whose visible bounds reach [mx], [my] pixels past each side (for the bigger picture)."""
-
     def __init__(self, vt, mx, my):
         self._vt, self._mx, self._my = vt, mx, my
 
@@ -30,31 +22,28 @@ class GrownTransform:
 
 
 class PictureCache:
-    MARGIN = 0.25                 # the picture reaches this far past each side of the view (panning)
-    SETTLE_S = 0.18               # zooming: the stretched picture is drawn sharp again once zooming pauses
-    SLOTS = 6                     # pictures kept (one per panel size and place)
-    IDLE_S = 20.0                 # pictures not stamped for this long are let go (a layout left behind): each is
+    MARGIN = 0.25
+    SETTLE_S = 0.18
+    SLOTS = 6
+    IDLE_S = 20.0
                                   # a full-screen image and a half...
-    OFF_S = 120.0                 # ... except a layer's newest, kept until the layer hasn't been drawn this long
+    OFF_S = 120.0
     _all: "weakref.WeakSet" = weakref.WeakSet()
     _swept = 0.0
-    _seq = 0                      # stamps counted, to tell which picture is newest (Windows' clock ticks every
-                                  # 16 ms: two stamps often have the same time)
-    MAX_STRETCH = 3.0             # zoomed further than this since it was drawn: drawn again at once
+    _seq = 0
+    MAX_STRETCH = 3.0
 
     def __init__(self, redraw):
-        self._redraw = redraw     # asks for the map to be drawn again (after zooming pauses)
+        self._redraw = redraw
         self._slots: OrderedDict = OrderedDict()
         self._settle_pending = False
-        self.renders = 0          # (how many times the picture was drawn: for tests)
+        self.renders = 0
         PictureCache._all.add(self)
 
     def clear(self):
         self._slots.clear()
 
     def paint(self, painter, vt, key, draw):
-        """Stamp the layer for the view vt. key: everything the picture depends on apart from the view (hashable).
-        draw(p, big_vt) draws the layer: p takes vt's screen coordinates, big_vt's bounds reach past the view."""
         now = time.monotonic()
         if now - PictureCache._swept > 5.0:
             PictureCache.sweep(now)
@@ -79,13 +68,12 @@ class PictureCache:
             target = QRectF(left, top, (W + 2 * mx) * k, (H + 2 * my) * k)
             if target.contains(r):
                 if abs(k - 1.0) < 1e-6:
-                    # the usual case: stamp it (whole device pixels, so it's a straight copy, never resampled)
                     painter.drawImage(QPointF(round(left * dpr) / dpr, round(top * dpr) / dpr), e["img"])
                     return
                 if now - e["scale_changed"] < self.SETTLE_S and 1 / self.MAX_STRETCH <= k <= self.MAX_STRETCH:
                     painter.save()
                     painter.setRenderHint(QPainter.SmoothPixmapTransform, False)
-                    painter.drawImage(target, e["img"])                       # zooming: stretched for now
+                    painter.drawImage(target, e["img"])
                     painter.restore()
                     self._settle_later()
                     return
@@ -111,8 +99,6 @@ class PictureCache:
 
     @classmethod
     def sweep(cls, now=None):
-        """Let go of pictures that aren't being used: older ones after IDLE_S, a layer's newest after OFF_S (so
-        coming back to the map after a pause doesn't draw every layer again)."""
         now = time.monotonic() if now is None else now
         cls._swept = now
         for pc in list(cls._all):

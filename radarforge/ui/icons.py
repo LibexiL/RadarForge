@@ -1,8 +1,3 @@
-"""Small vector icons drawn with QPainter, tinted with the theme's text colour.
-
-Drawn icons look the same on every system (emoji / symbol fonts differ a lot
-between desktops) and follow the theme.
-"""
 from __future__ import annotations
 
 import math
@@ -56,7 +51,6 @@ def _fill(p, col):
     p.setBrush(col)
 
 
-# ---- individual icons (24x24 grid) -------------------------------------------
 def _live(p, col, pen):
     _fill(p, QColor(70, 210, 110))
     p.drawEllipse(QPointF(12, 12), 3.2, 3.2)
@@ -173,7 +167,6 @@ def _measure(p, col, pen):
 
 
 def _track(p, col, pen):
-    # a storm (circle) with an arrow and tick marks along its path
     p.drawEllipse(QPointF(5.5, 18.5), 3, 3)
     p.drawLine(QPointF(8, 16), QPointF(19, 5))
     p.drawPolyline(QPolygonF([QPointF(13.5, 5), QPointF(19.5, 4.5), QPointF(19, 10.5)]))
@@ -468,7 +461,6 @@ def _keyboard(p, col, pen):
 
 
 def _smooth(p, col, pen):
-    """Smoothing: a block shading smoothly from white to grey (GR style; not tinted)."""
     from PySide6.QtGui import QLinearGradient
     g = QLinearGradient(0, 4, 0, 20)
     g.setColorAt(0, QColor(255, 255, 255, col.alpha()))
@@ -479,7 +471,6 @@ def _smooth(p, col, pen):
 
 
 def _dealias(p, col, pen):
-    """Velocity dealiasing: a folded bar (red band) joined to an unfolded one (not tinted)."""
     a = col.alpha()
     dark, bright, red = QColor(0, 130, 0, a), QColor(0, 235, 0, a), QColor(235, 0, 0, a)
     p.setPen(Qt.NoPen)
@@ -522,7 +513,6 @@ def _snow(p, col, pen):
 
 
 def _hurricane(p, col, pen):
-    """The cyclone symbol: a ring with two curved arms."""
     path = QPainterPath()
     path.moveTo(12, 8.2)
     path.cubicTo(12.8, 4.5, 16.5, 2.8, 19.5, 3.4)

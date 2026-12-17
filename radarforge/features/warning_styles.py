@@ -1,11 +1,6 @@
-"""Warning kinds and how they look: NWS colours, the variants (PDS, emergency, ...), line styles and the alert
-filter groups (used by warnings.py, warnings_feed.py and the settings)."""
 from __future__ import annotations
 
 
-
-
-# Default outline colours: the National Weather Service hazard map colours (weather.gov/help-map).
 NWS_COLORS = {
     "Tornado Warning": "#ff0000",
     "Tornado Emergency": "#ff0000",
@@ -19,7 +14,6 @@ NWS_COLORS = {
     "Special Weather Statement": "#ffe4b5",
     "Tornado Watch": "#ffff00",
     "Severe Thunderstorm Watch": "#db7093",
-    # (1.20) winter, cold and tropical: whole counties / zones, shaded
     "Blizzard Warning": "#ff4500",
     "Winter Storm Warning": "#ff69b4",
     "Ice Storm Warning": "#8b008b",
@@ -49,11 +43,6 @@ def hex_rgb(text: str) -> tuple:
     return int(t[0:2], 16), int(t[2:4], 16), int(t[4:6], 16)
 
 
-# Warning lines: every warning type and threat level has a code and its own line - colour,
-# width (px) and kind: "solid", "center" (black centre line) or "double". Defaults use the NWS
-# colours; the NWS has no separate colours for threat levels, so higher levels are told apart
-# by the line style.
-#   code, event, label, (colour, width, kind), priority
 VARIANTS = [
     ("TORE", "Tornado Emergency", "Tornado - Emergency", ("#ff0000", 6.0, "double"), 14),
     ("TORP", "Tornado Warning", "Tornado - PDS", ("#ff0000", 4.0, "center"), 13),
@@ -72,7 +61,6 @@ VARIANTS = [
     ("SPS", "Special Weather Statement", "Special Weather Statement", ("#ffe4b5", 1.5, "solid"), 2),
     ("TOA", "Tornado Watch", "Tornado Watch", ("#ffff00", 1.5, "solid"), 1),
     ("SVA", "Severe Thunderstorm Watch", "Severe Thunderstorm Watch", ("#db7093", 1.5, "solid"), 1),
-    # (1.20) issued for whole counties / zones: shaded, under the storm warnings
     ("HUW", "Hurricane Warning", "Hurricane Warning", ("#dc143c", 2.0, "solid"), 4.6),
     ("SSW", "Storm Surge Warning", "Storm Surge Warning", ("#b524f7", 2.0, "solid"), 4.5),
     ("TRW", "Tropical Storm Warning", "Tropical Storm Warning", ("#b22222", 1.8, "solid"), 4.4),
@@ -106,11 +94,9 @@ WINTER_EVENTS = ("Blizzard Warning", "Ice Storm Warning", "Winter Storm Warning"
                  "Extreme Cold Watch", "Cold Weather Advisory", "Freeze Warning", "Frost Advisory")
 TROPICAL_EVENTS = ("Hurricane Warning", "Storm Surge Warning", "Tropical Storm Warning", "Hurricane Watch",
                    "Storm Surge Watch", "Tropical Storm Watch")
-# issued for whole counties / forecast zones (no storm polygon): drawn as shaded areas
 AREA_EVENTS = set(WINTER_EVENTS) | set(TROPICAL_EVENTS)
 STORM_WATCHES = ("Tornado Watch", "Severe Thunderstorm Watch")
 
-# "Classic colours" preset: green flash flood, yellow severe, magenta reported/PDS/emergency tornado
 CLASSIC_PRESET = {
     "SQW": ("#8080ff", 2.5, "solid"), "SMW": ("#00e0e0", 2.0, "solid"),
     "FFW": ("#00ff00", 2.5, "solid"), "FFWC": ("#00ff00", 3.5, "solid"), "FFWE": ("#00ff00", 5.5, "double"),
@@ -119,14 +105,12 @@ CLASSIC_PRESET = {
     "TORE": ("#ff00ff", 6.0, "double"),
 }
 
-# event name -> (default rgb, outline width, fill alpha, priority) of the event's base line
 STYLES = {}
 for _ev, _code in BASE_CODE.items():
     _c, _w, _k = VARIANT[_code][3]
     STYLES[_ev] = (hex_rgb(_c), _w, (35 if _ev.endswith("Watch") else 60) if _ev in AREA_EVENTS else
                    (45 if _ev.endswith("Watch") else 0), VARIANT[_code][4])
 
-# filter groups (Warnings panel buttons); "WAT" is the same switch as Map -> Watches
 FILTERS = [("TOR", "Tornado", ("Tornado Warning", "Tornado Emergency")),
            ("SVR", "Severe", ("Severe Thunderstorm Warning",)),
            ("FFW", "Flood", ("Flash Flood Warning", "Flash Flood Emergency")),
@@ -146,7 +130,6 @@ def _first(params, key):
 
 
 def variant_of(event: str, params: dict) -> str:
-    """Warning-line code from the NWS impact tags (api.weather.gov parameters, or IEM tags)."""
     tor_det = _first(params, "tornadoDetection") or _first(params, "tornadotag")
     dmg = (_first(params, "tornadoDamageThreat") or _first(params, "thunderstormDamageThreat")
            or _first(params, "flashFloodDamageThreat") or _first(params, "damagetag"))
@@ -170,7 +153,6 @@ def variant_of(event: str, params: dict) -> str:
 
 
 def nws_line(code: str) -> tuple:
-    """(colour hex, width, kind) of the code in the National Weather Service's colours."""
     return VARIANT.get(code, VARIANT["SPS"])[3]
 
 
@@ -178,15 +160,12 @@ NWS_PRESET = {code: nws_line(code) for code in VARIANT}
 
 
 def default_line(code: str) -> tuple:
-    """(colour hex, width, kind) the code has by default: the classic colours (green flash flood, yellow severe,
-    magenta reported / PDS tornado), the NWS ones for the rest."""
     return CLASSIC_PRESET.get(code) or nws_line(code)
 
 
 def line_style(settings, code: str) -> tuple:
-    """((r, g, b), width, kind) for a warning-line code: the user's choice, else the default."""
     color, width, kind = default_line(code)
-    legacy = settings["warning_colors"] or {}           # 1.5.0 stored one colour per event
+    legacy = settings["warning_colors"] or {}
     ev = VARIANT.get(code, VARIANT["SPS"])[1]
     if BASE_CODE.get(ev) == code and legacy.get(ev):
         color = legacy[ev]
@@ -205,6 +184,5 @@ def line_style(settings, code: str) -> tuple:
 
 
 def warning_color(settings, event_or_code: str) -> tuple:
-    """The outline colour for a warning-line code (or an event's base line)."""
     code = event_or_code if event_or_code in VARIANT else BASE_CODE.get(event_or_code, "SPS")
     return line_style(settings, code)[0]

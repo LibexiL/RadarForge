@@ -1,16 +1,3 @@
-"""Weather models (HRRR, NAM 3 km, RAP, GFS) from NOAA's buckets on AWS, Pivotal-Weather style.
-
-Each model run is a set of GRIB2 files, one per forecast hour, with a text index (.idx) listing every field
-and where it starts. Only the fields a map needs are downloaded, with HTTP byte ranges (one field is about
-0.5-3 MB instead of a 150 MB-1 GB file).
-
-  HRRR   noaa-hrrr-bdp-pds  hrrr.YYYYMMDD/conus/hrrr.tHHz.wrfsfcfFF.grib2            hourly, 18 h (48 h at 00/06/12/18)
-  NAM 3k noaa-nam-pds       nam.YYYYMMDD/nam.tHHz.conusnest.hiresfFF.tm00.grib2     00/06/12/18, 60 h
-  RAP    noaa-rap-pds       rap.YYYYMMDD/rap.tHHz.awp130pgrbfFF.grib2               hourly, 21 h (51 h at 03/09/15/21)
-  GFS    noaa-gfs-bdp-pds   gfs.YYYYMMDD/HH/atmos/gfs.tHHz.pgrb2.0p25.fFFF          00/06/12/18, 384 h
-
-The field catalog (FIELDS) is shared in spirit with the Android app's Models.kt: same ids, inputs and maths.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -40,7 +27,7 @@ class ModelDef:
     cycle_every: int            # hours between runs
     res_km: float
     region: str                 # "CONUS" or "Global"
-    delay_h: float              # how long after its cycle a run usually starts arriving
+    delay_h: float
 
     def key(self, run: datetime, fh: int) -> str:
         d, h = run.strftime("%Y%m%d"), run.strftime("%H")
@@ -99,7 +86,6 @@ class IdxEntry:
 
     @property
     def acc_span(self):
-        """(a, b) hours of an accumulation / average / max "a-b hour acc fcst", else None."""
         m = re.match(r"(\d+)-(\d+) hour (acc|ave|max|min)", self.fcst)
         return (int(m.group(1)), int(m.group(2))) if m else None
 
@@ -110,7 +96,6 @@ class IdxEntry:
 
 
 def parse_idx(text: str) -> list:
-    """wgrib2-style inventory -> [IdxEntry]. Lines: 'n:offset:d=YYYYMMDDHH:VAR:LEVEL:FCST:...'."""
     rows = []
     for line in text.splitlines():
         parts = line.strip().split(":")
@@ -128,8 +113,6 @@ def parse_idx(text: str) -> list:
 
 
 def find_entry(rows: list, var: str, level: str, stat: str = "fcst", fh: int | None = None, span=None):
-    """The row for var at level. stat: 'fcst' (instantaneous / analysis), 'acc0' (accumulated from the start),
-    'acc1' (over the last hour), 'max1' (maximum over the last hour), 'ave' (any average), 'any'."""
     lv = level.lower()
     cands = [r for r in rows if r.var.upper() == var.upper() and r.level.lower() == lv]
     if not cands:
@@ -162,12 +145,10 @@ def find_entry(rows: list, var: str, level: str, stat: str = "fcst", fh: int | N
 
 # --------------------------------------------------------------------------- downloads + caches
 _CACHE_LOCK = threading.Lock()
-_CTX = threading.local()              # .background: look-ahead work (gives way to what's on screen)
+_CTX = threading.local()
 
 
 class background:
-    """with models.background(): downloads and decodes in this thread give way to the ones a map on screen
-    is waiting for."""
     def __enter__(self):
         self._old = getattr(_CTX, "background", False)
         _CTX.background = True
@@ -181,8 +162,6 @@ def is_background() -> bool:
     return bool(getattr(_CTX, "background", False))
 
 
-# one shared pool of kept-alive connections to NOAA's buckets (a thread-local session each meant every new
-# thread paid DNS + TCP + TLS again, ~0.3-0.5 s, before its first byte)
 _SESSION = None
 _SESSION_LOCK = threading.Lock()
 
@@ -197,10 +176,6 @@ def _session():
 
 
 class _Downloads:
-    """Who's downloading: the maps on screen (foreground) or the look-ahead. Look-ahead requests wait while
-    anything foreground is in flight, so what you asked for always has the whole connection. Also counts
-    bytes and requests (for the status line)."""
-
     def __init__(self):
         self.cv = threading.Condition()
         self.fg = 0
@@ -260,8 +235,6 @@ def _fetch(url, headers=None, timeout=60):
 
 
 def warm_connections(model: "ModelDef", n: int = 6):
-    """Opens [n] connections to the model's bucket ahead of the first download (DNS, TCP and TLS once each,
-    all at the same time, instead of in front of the first map)."""
     url = f"https://{model.bucket}.s3.amazonaws.com/"
 
     def one(_i):
@@ -273,7 +246,6 @@ def warm_connections(model: "ModelDef", n: int = 6):
 
 
 def download_stats():
-    """(bytes downloaded so far, requests, bytes/s of the last big download)."""
     with _DL.cv:
         return _DL.bytes, _DL.count, _DL.last_rate
 
@@ -350,13 +322,10 @@ def get_message(model: ModelDef, run: datetime, fh: int, e: IdxEntry) -> bytes:
     return _cached(_msg_name(model, key, e), lambda: _fetch(s3_url(model, key), headers={"Range": rng}, timeout=90))
 
 
-COALESCE_GAP = 256_000          # bytes between two wanted pieces worth downloading to save a round trip
+COALESCE_GAP = 256_000
 
 
 def fetch_entries(model: ModelDef, run: datetime, fh: int, entries: list) -> int:
-    """Downloads the pieces of a file a field needs (those not already on disk) with as few requests as
-    possible: pieces that sit next to each other in the file (U and V wind, CAPE and CIN…) come in one range
-    request and are then split into the cache. Returns the number of requests made."""
     key = model.key(run, fh)
     todo = sorted({e.start: e for e in entries if not _have(_msg_name(model, key, e))}.values(),
                   key=lambda e: e.start)
@@ -384,11 +353,10 @@ def fetch_entries(model: ModelDef, run: datetime, fh: int, entries: list) -> int
     return len(groups)
 
 
-_RUNS: dict = {}            # model id -> (time fetched, [(run, sorted hours)])
+_RUNS: dict = {}
 
 
 def list_run(model: ModelDef, run: datetime) -> list:
-    """Forecast hours of a run that are on the bucket now (their .idx is there)."""
     from ..data import aws
     objs, _ = aws.list_objects(model.bucket, model.prefix(run), max_pages=4)
     hours = {model.fh_of(o.key) for o in objs if o.key.endswith(".idx")}
@@ -401,8 +369,6 @@ _LIST_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="model-list")
 
 
 def latest_runs(model: ModelDef, count: int = 4, now: datetime | None = None, max_age_s: float = 120) -> list:
-    """[(run time, [available hours])], newest first: the runs that have at least their first hours.
-    Every candidate cycle is listed at once (one round trip instead of up to ten in a row)."""
     live = now is None
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     if live:
@@ -451,7 +417,6 @@ def save_runs(model: ModelDef, runs: list):
 
 
 def cached_runs(model: ModelDef, max_age_s: float = 12 * 3600) -> list:
-    """The run list found last time (kept on disk), so a model opens straight away while it's looked up again."""
     import json
     try:
         data = json.loads(_runs_path(model).read_text())
@@ -480,8 +445,8 @@ G = 9.80665
 
 @dataclass
 class Recipe:
-    inputs: dict                 # name -> [Spec, ...] (first found wins); names starting with '?' are optional
-    compute: object              # f(d: dict name -> ndarray, grid) -> ndarray (or dict for vectors)
+    inputs: dict
+    compute: object
     note: str = ""
 
 
@@ -491,15 +456,15 @@ class FieldDef:
     name: str
     group: str
     units: str
-    stops: list                  # [(value, (r, g, b, a))], or palette name (str) for a radar colour table
+    stops: list
     recipes: list
     desc: str = ""
     decimals: int = 0
     categorical: bool = False
-    contour: tuple | None = None     # (input name, interval, label fmt, colour)
-    barbs: tuple | None = None       # (u name, v name) of earth or grid winds in kt
-    accum: str | None = None         # 'stepsum' recipe source for models without a running total
-    zero_line: float | None = None   # draw this value as a bold contour (0 °C at 850 mb, 32 °F)
+    contour: tuple | None = None
+    barbs: tuple | None = None
+    accum: str | None = None
+    zero_line: float | None = None
 
 
 def _ramp(*pairs):
@@ -560,7 +525,6 @@ H500_STOPS = _ramp((30, (180, 200, 220, 120)), (40, (110, 170, 220)), (50, (60, 
 T850_STOPS = _ramp((-30, (230, 210, 255)), (-20, (150, 80, 200)), (-10, (60, 70, 200)), (-5, (60, 130, 230)),
                    (0, (120, 200, 240)), (5, (70, 180, 110)), (10, (150, 210, 80)), (15, (235, 220, 70)),
                    (20, (240, 150, 40)), (25, (215, 50, 40)), (30, (150, 20, 50)))
-# precipitation type: values = 100 * type + dBZ (rain 0xx, snow 1xx, sleet 2xx, freezing rain 3xx)
 PTYPE_NAMES = ("Rain", "Snow", "Sleet", "Freezing rain")
 PTYPE_STOPS = _ramp(
     (10, (130, 220, 120)), (20, (40, 170, 50)), (30, (20, 110, 30)), (35, (240, 230, 60)), (45, (240, 140, 30)),
@@ -604,7 +568,6 @@ def _scp_500(d, g):
 
 
 def _vort(d, g):
-    """Absolute vorticity (1e-5 /s) from winds on the native grid (earth-relative winds, map factor ignored)."""
     u, v = d["u"], d["v"]
     rows, cols = np.indices(u.shape)
     lat, _lon = g.latlon(rows, cols)
@@ -633,7 +596,7 @@ def _ptype(d, _g):
     for k in ("crain", "csnow", "cicep", "cfrzr"):
         if k in d:
             none &= ~(d[k] > 0.5)
-    if "t2" in d:                                # echo without a model precip type: snow if it's below freezing
+    if "t2" in d:
         t = np.where(none & (d["t2"] <= 273.15), 1.0, t)
     out = np.where(dbz >= 10, 100.0 * t + np.clip(dbz, 10, 99), np.nan)
     return out
@@ -804,7 +767,7 @@ class ModelField:
     run: datetime
     fh: int
     valid: datetime
-    grid: grib2.GribGrid          # geometry of the native grid (values = the main field)
+    grid: grib2.GribGrid
     value: np.ndarray
     extra: dict = field(default_factory=dict)       # contour / barb grids (native)
     note: str = ""
@@ -814,15 +777,13 @@ class ModelField:
         return FIELDS[self.fid]
 
 
-_GRIDS: "OrderedDict" = OrderedDict()           # decoded messages (they are big: keep a few)
+_GRIDS: "OrderedDict" = OrderedDict()
 _GRID_LOCK = threading.Lock()
 _POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="model")      # downloads for the screen
 _BG_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="model-bg")  # downloads for the look-ahead
 
 
 def _pmap(fn, items):
-    """Runs fn over items in parallel on the pool for this thread's priority (the look-ahead's own pool, so
-    its requests waiting for the screen's never hold up the screen's pool); keeps the priority flag."""
     bg = is_background()
     items = list(items)
     if len(items) <= 1:
@@ -836,15 +797,12 @@ def _pmap(fn, items):
     return list((_BG_POOL if bg else _POOL).map(run, items))
 
 
-# ---- decoding in worker processes: Python decodes one field at a time per process (the GIL), so a few
-# processes let a six-panel layout use the whole CPU, and keep the window responsive while they work
 _DEC_LOCK = threading.Lock()
 _DEC_POOL = None
 _DEC_FAILED = False
 
 
 def decode_slots() -> int:
-    """Model decoder processes: one less than the CPU's threads, 2 to 4 (none on a dual core: threads)."""
     forced = os.environ.get("RADARFORGE_MODEL_DECODERS")
     if forced and forced.isdigit():
         return int(forced)
@@ -870,7 +828,6 @@ def _dec_pool():
 
 
 def warm_decoders():
-    """Start the decoder processes ahead of the first map (each takes a moment to start)."""
     if decode_slots() and not _DEC_FAILED:
         try:
             pool = _dec_pool()
@@ -924,7 +881,7 @@ def _decoded(model, run, fh, entry: IdxEntry) -> grib2.GribGrid:
     return g
 
 
-_ROT: "OrderedDict" = OrderedDict()            # grid -> (cos, sin) of the turn from grid to earth axes
+_ROT: "OrderedDict" = OrderedDict()
 
 
 def _rotation(g: grib2.GribGrid, shape):
@@ -946,7 +903,6 @@ def _rotation(g: grib2.GribGrid, shape):
 
 
 def _earth_winds(g: grib2.GribGrid, u, v):
-    """Grid-relative Lambert winds -> earth-relative (east, north)."""
     if g.lcc is None or not g.lcc.get("uv_grid", True):
         return u, v
     ca, sa = _rotation(g, u.shape)
@@ -957,7 +913,6 @@ _WIND_PAIRS = (("u", "v"), ("u5", "v5"), ("u10", "v10"), ("su", "sv"))
 
 
 def _recipes(model, fd, rows, fh):
-    """Yields (recipe, {input name: index entry}) for each recipe this hour's file can feed, then (None, why)."""
     last_err = None
     for rec in fd.recipes:
         picks = {}
@@ -985,8 +940,6 @@ def _recipes(model, fd, rows, fh):
 
 
 def fetch_inputs(model_id: str, run: datetime, fh: int, fid: str) -> int:
-    """Downloads (into the disk cache, without decoding) what a field needs for one hour; returns how many
-    pieces. For looking ahead: the map itself is then quick to make."""
     model = MODELS[model_id]
     fd = FIELDS[fid]
     if fd.accum:
@@ -1001,7 +954,6 @@ def fetch_inputs(model_id: str, run: datetime, fh: int, fid: str) -> int:
 
 
 def compute(model_id: str, run: datetime, fh: int, fid: str, rows: list | None = None) -> ModelField:
-    """Downloads what a field needs for one forecast hour and computes it on the model's own grid."""
     model = MODELS[model_id]
     fd = FIELDS[fid]
     rows = rows if rows is not None else get_idx(model, run, fh)
@@ -1033,9 +985,7 @@ def compute(model_id: str, run: datetime, fh: int, fid: str, rows: list | None =
     raise FieldUnavailable(last_err or f"{fd.name} isn't available from {model.name}")
 
 
-# ---- totals for models that only give each step's amount (GFS)
 def _increment(model, run, prev, cur, var="APCP"):
-    """Amount of an accumulated variable over (prev, cur] hours, from whatever buckets the files carry."""
     rows = get_idx(model, run, cur)
     accs = [r for r in rows if r.var == var and r.level == "surface" and r.stat == "acc" and r.acc_span]
     for r in accs:
@@ -1056,7 +1006,6 @@ def _increment(model, run, prev, cur, var="APCP"):
 
 
 def accumulate(model_id, run, fh, fid, progress=None) -> ModelField:
-    """Sums each step's precipitation (times the share of it that's snow / freezing rain) up to fh."""
     model = MODELS[model_id]
     fd = FIELDS[fid]
     if fh == 0:
@@ -1096,7 +1045,6 @@ def latest_hours(model, run):
 
 
 # --------------------------------------------------------------------------- drawing helpers
-# how a radar colour table name ("REF") becomes a ColorTable: the app sets this to use the user's own tables
 PALETTE_RESOLVER = None
 
 
@@ -1115,8 +1063,6 @@ _LUT_N = 4096
 
 
 def _lut(fd: FieldDef):
-    """(colours, lowest value, steps per unit): the field's colours sampled at 4096 values, row 0 transparent
-    (below the first colour, or no data). One lookup per pixel instead of a search and a blend."""
     from . import georaster
     ct = _palette(fd.stops) if isinstance(fd.stops, str) else None
     key = (fd.id, id(ct))
@@ -1149,7 +1095,7 @@ def colorize(fd: FieldDef, values: np.ndarray) -> np.ndarray:
     t *= np.float32(k)
     np.nan_to_num(t, copy=False, nan=-1.0)
     np.clip(t, -1.0, _LUT_N - 1, out=t)
-    t += 1.0                                # below the first colour -> row 0 (transparent)
+    t += 1.0
     return lut[t.astype(np.int32)]
 
 
@@ -1158,7 +1104,6 @@ REF_STOPS = _ramp((5, (40, 80, 90, 120)), (15, (0, 155, 100)), (30, (0, 60, 0)),
 
 
 def aeqd_sample(mf: ModelField, lat0, lon0, half_km, n, key="value"):
-    """The field resampled onto the view's azimuthal-equidistant square (row 0 = north)."""
     from . import georaster
     lat, lon = georaster.aeqd_grid(lat0, lon0, half_km, n)
     src = mf.value if key == "value" else mf.extra[key]
@@ -1169,7 +1114,6 @@ def aeqd_sample(mf: ModelField, lat0, lon0, half_km, n, key="value"):
 
 
 def contour_lines(values: np.ndarray, half_km: float, interval: float):
-    """[(level, Nx2 array of world km)] isolines of an aeqd-sampled grid."""
     from skimage import measure
     v = np.asarray(values, np.float64)
     ok = np.isfinite(v)
@@ -1200,7 +1144,6 @@ def fmt_value(fd: FieldDef, v: float) -> str:
 
 
 def colortable_for(fd: FieldDef):
-    """A ColorTable carrying the field's colours, so the panels' colour bar can draw it."""
     from ..products.colortable import ColorTable, Entry
     if isinstance(fd.stops, str):
         ct = _palette(fd.stops)

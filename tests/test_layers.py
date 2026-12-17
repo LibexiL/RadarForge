@@ -1,4 +1,3 @@
-"""1.9.0 data layers, alerts, soundings and storm tools (no network)."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -49,7 +48,7 @@ def test_mrms_keys_and_units():
     k, t = mrms.pick_key(keys, utc(2026, 10, 1, 21, 14, 50), 30)
     assert t == utc(2026, 10, 1, 21, 14) and k == keys[7]
     assert mrms.pick_key(keys, utc(2026, 10, 1, 21, 15, 30), 30)[1] == utc(2026, 10, 1, 21, 16)   # a minute's grace
-    assert mrms.pick_key(keys, utc(2026, 10, 1, 23, 0), 30) == (None, None)       # all too old
+    assert mrms.pick_key(keys, utc(2026, 10, 1, 23, 0), 30) == (None, None)
     v = mrms.to_display("rot", np.array([-999.0, -99.0, 0.0, 0.012], np.float32))
     assert np.isnan(v[:2]).all() and v[3] == pytest.approx(12.0)                   # 1/s -> 1e-3/s
     assert mrms.to_display("mesh", np.array([25.4], np.float32))[0] == pytest.approx(1.0)
@@ -104,7 +103,7 @@ def test_glm_names_and_parse(tmp_path):
         "GLM-L2-LCFA/2026/275/21/", "GLM-L2-LCFA/2026/275/22/"]
     assert lightning.glm_bucket(-97) == "noaa-goes19" and lightning.glm_bucket(-118) == "noaa-goes18"
     path = tmp_path / "glm.nc"
-    with h5py.File(path, "w") as f:                       # packed like the real files: unsigned short + scale
+    with h5py.File(path, "w") as f:
         d = f.create_dataset("flash_lat", data=np.array([1000, 2000, 65535], np.uint16).view(np.int16))
         d.attrs["_Unsigned"] = np.bytes_(b"true")
         d.attrs["scale_factor"] = np.float32(0.01)
@@ -136,7 +135,7 @@ def test_surface_obs():
     assert [x["id"] for x in o] == ["OKC"]
     txt = obs.describe(o[0])
     assert "gusting 31 kt" in txt and "84°F" in txt and "1002.3 mb" in txt
-    lines, tris = obs.barb_lines(0, 0, 270, 65)            # 65 kt: pennant + 1 barb + half barb
+    lines, tris = obs.barb_lines(0, 0, 270, 65)
     assert len(tris) == 1 and len(lines) == 3
     assert lines[0].x2() < 0                                  # staff points west, into the wind
     assert "OK" in obs.states_near(35.33, -97.28) and "TX" in obs.states_near(35.33, -97.28)
@@ -190,7 +189,7 @@ def test_alert_rules():
                    ("Moore", "watch", "Tornado Watch")]
     assert ev[0]["priority"] == 8
     assert alerts.evaluate(locs, (35.33, -97.49), warns, reps, flashes, now, notified, EVENT_GROUP.get) == []
-    warns[0].style = (None, None, None, 9)                   # upgraded (e.g. to an emergency): alert again
+    warns[0].style = (None, None, None, 9)
     again = alerts.evaluate(locs, (35.33, -97.49), warns, reps, flashes, now, notified, EVENT_GROUP.get)
     assert sorted(e["loc"]["name"] for e in again) == ["Mine", "Moore"]
     later = now + timedelta(minutes=alerts.LIGHTNING_COOLDOWN_MIN + 1)
@@ -276,7 +275,7 @@ def test_storm_flags_and_rotation():
     cx, cy = st.follow_step(ref, 33, 33)
     assert math.hypot(cx - 35.36, cy - 35.36) < 1.0
     assert st.follow_step(ref, -60, -60) is None
-    dx, dy = st.motion_xy(270, 60)                            # from the west at 60 kt: east 1.852 km/min
+    dx, dy = st.motion_xy(270, 60)
     assert dx == pytest.approx(1.852) and dy == pytest.approx(0, abs=1e-9)
 
 
@@ -295,7 +294,6 @@ def test_trail_combine():
     assert trail.rule_for("L3H") is None
     new = _sweep("REF", np.nan, [(45, 50, 40, 3)])
     old = _sweep("REF", np.nan, [(45, 50, 55, 1.5), (90, 30, 30, 2)])
-    # an older frame on a coarser grid (360 radials, 1 km gates) must line up with the new one
     from radarforge.products.engine import SweepImage
     az = np.arange(360) + 0.5
     v = np.full((360, 150), np.nan, np.float32)

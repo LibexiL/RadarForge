@@ -1,5 +1,3 @@
-"""The settings dialog's editors: colour and font pickers, the map style editor, warning line styles and the
-theme editor (used by settings_dialog.py)."""
 from __future__ import annotations
 
 import copy
@@ -108,8 +106,6 @@ class _ColorButton(QToolButton):
 
 
 class FontRow(QWidget):
-    """Font family (blank = the interface font), size and bold."""
-
     def __init__(self, font: dict, on_change):
         super().__init__()
         from PySide6.QtWidgets import QFontComboBox
@@ -151,7 +147,6 @@ class FontRow(QWidget):
 
 
 class MapStyleEditor(QWidget):
-    """The map part of a theme people change most: roads, borders, radar sites, cities and their fonts."""
     COLORS = [("Roads", [("roads", "Interstates"), ("roads2", "Highways")]),
               ("Borders", [("states", "State / province lines"), ("counties", "County lines"),
                            ("countries", "Country and coast lines")]),
@@ -226,7 +221,6 @@ class MapStyleEditor(QWidget):
 
 
 def _paint_line(p, rect, line):
-    """Draws a warning line sample (colour, width, style) across rect."""
     from PySide6.QtCore import QLineF, QPointF
 
     from ..features.warnings import draw_line
@@ -255,7 +249,6 @@ class _LineButton(QToolButton):
 
 
 class WarningLineDialog(QDialog):
-    """Edit one warning line: colour, width and style, with a live sample."""
     KIND_LABELS = {"solid": "Solid", "center": "Black centre line", "double": "Double"}
 
     def __init__(self, code, line, parent=None):

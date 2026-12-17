@@ -1,4 +1,3 @@
-"""Derived per-tilt and volume products computed from Level II data."""
 from __future__ import annotations
 
 import numpy as np
@@ -10,10 +9,8 @@ KT = 0.514444
 
 
 # --------------------------------------------------------------------------- #
-# per tilt
 # --------------------------------------------------------------------------- #
 def storm_relative(vel: np.ndarray, az_deg: np.ndarray, dir_from: float, speed_kts: float) -> np.ndarray:
-    """SRV = V - storm motion projected on each radial (dir_from = direction storm moves FROM)."""
     toward = np.radians(dir_from + 180.0)
     u = speed_kts * KT * np.sin(toward)
     v = speed_kts * KT * np.cos(toward)
@@ -22,8 +19,6 @@ def storm_relative(vel: np.ndarray, az_deg: np.ndarray, dir_from: float, speed_k
 
 
 def despeckle(v: np.ndarray, rf_mask: np.ndarray | None = None, min_neighbors: int = 3) -> np.ndarray:
-    """Blank isolated gates (noise speckle): keep a gate only if at least *min_neighbors*
-    of its 8 neighbours (azimuth wraps) also hold data. Range-folded gates count as data."""
     have = np.isfinite(v)
     if rf_mask is not None:
         have = have | rf_mask
@@ -35,7 +30,6 @@ def despeckle(v: np.ndarray, rf_mask: np.ndarray | None = None, min_neighbors: i
 
 
 def velocity_texture(v: np.ndarray, nyq: float | None) -> np.ndarray:
-    """RMS of fold-aware differences to neighbouring gates (m/s). Noise ~0.6*Nyquist, weather a few m/s."""
     ok = np.isfinite(v)
     vz = np.where(ok, v, 0.0).astype(np.float64)
     acc = np.zeros(v.shape, np.float64)
@@ -64,12 +58,7 @@ def velocity_texture(v: np.ndarray, nyq: float | None) -> np.ndarray:
 
 def velocity_noise_filter(v: np.ndarray, rf_mask: np.ndarray, ref: np.ndarray | None, nyq: float | None,
                           level: int = 1) -> np.ndarray:
-    """Remove noisy velocity gates. level 0 = off, 1 = normal, 2 = aggressive.
-
-    A gate is dropped when its velocity texture is high *and* the echo is weak
-    (strong echoes such as mesocyclones/tornadoes are never touched), then
-    isolated leftovers are despeckled.
-    """
+    """Remove noisy velocity gates. level 0 = off, 1 = normal, 2 = aggressive."""
     if level <= 0:
         return v
     nq = nyq or 30.0
@@ -94,7 +83,6 @@ def _nan_box(x: np.ndarray, size) -> np.ndarray:
 
 
 def _llsd(vel, nyq, dealiased, coord_fn, na=2, ng=2):
-    """Linear least-squares derivative of velocity; coord_fn(di, dj) -> offset distance (m)."""
     v = vel.astype(np.float64)
     num = np.zeros_like(v)
     den = np.zeros_like(v)
@@ -125,7 +113,6 @@ def _llsd(vel, nyq, dealiased, coord_fn, na=2, ng=2):
 
 def azimuthal_shear(vel: np.ndarray, az_deg: np.ndarray, ranges_km: np.ndarray, nyq: float | None,
                     dealiased: bool = False) -> np.ndarray:
-    """LLSD azimuthal shear (1/s x 1e-3). Positive = cyclonic. Fold-aware."""
     step = np.radians(np.median(np.diff(np.sort(az_deg))) if len(az_deg) > 2 else 1.0)
     na = 2 if step < np.radians(0.75) else 1
     r_m = np.maximum(ranges_km, 0.5)[None, :] * 1000.0
@@ -141,7 +128,6 @@ def radial_divergence(vel: np.ndarray, gate_km: float, nyq: float | None, dealia
 
 def kdp_from_phi(phi: np.ndarray, cc: np.ndarray | None, ref: np.ndarray | None,
                  gate_km: float) -> np.ndarray:
-    """KDP (deg/km) by moving least-squares slope of unwrapped PHIDP."""
     p = phi.astype(np.float64)
     mask = np.isfinite(p)
     if cc is not None:
@@ -155,7 +141,6 @@ def kdp_from_phi(phi: np.ndarray, cc: np.ndarray | None, ref: np.ndarray | None,
         ok = np.isfinite(row)
         if ok.sum() > 2:
             row[ok] = np.degrees(np.unwrap(np.radians(row[ok])))
-    # despeckle: remove isolated valid gates
     cnt = ndimage.uniform_filter(mask.astype(float), size=(1, 5), mode="nearest")
     mask &= cnt > 0.5
     y = np.where(mask, pu, 0.0)
@@ -191,7 +176,6 @@ def kdp_from_phi(phi: np.ndarray, cc: np.ndarray | None, ref: np.ndarray | None,
 
 
 # --------------------------------------------------------------------------- #
-# volume products on a common ground-range polar grid
 # --------------------------------------------------------------------------- #
 GRID_AZ = 720
 GRID_DR = 0.5      # km
@@ -207,7 +191,6 @@ def grid_ranges():
 
 
 def resample_to_grid(values, az_sorted, first_gate, gate_km, elev):
-    """Map a sweep (radials sorted by azimuth) to the ground-range grid."""
     gaz = grid_azimuths()
     n = len(az_sorted)
     idx = np.searchsorted(az_sorted, gaz) % n

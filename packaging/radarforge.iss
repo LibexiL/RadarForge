@@ -24,7 +24,7 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; updates from inside RadarForge run this setup with /SILENT: close anything still holding the program files
+; close running copies before an update
 CloseApplications=yes
 CloseApplicationsFilter=*.exe,*.dll,*.pyd
 
@@ -32,7 +32,7 @@ CloseApplicationsFilter=*.exe,*.dll,*.pyd
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
 
 [InstallDelete]
-; an update replaces the whole program folder: libraries left over from the previous version can clash
+; replace the whole program folder on update
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
@@ -45,7 +45,7 @@ Name: "{userdesktop}\RadarForge"; Filename: "{app}\RadarForge.exe"; Tasks: deskt
 
 [Run]
 Filename: "{app}\RadarForge.exe"; Description: "Start RadarForge"; Flags: nowait postinstall skipifsilent
-; RadarForge's own updater passes /RELAUNCH=1: start the updated program once a silent install is done
+; /RELAUNCH=1: start RadarForge after a silent install
 Filename: "{app}\RadarForge.exe"; Flags: nowait; Check: RelaunchAfterUpdate
 
 [Code]

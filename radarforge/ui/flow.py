@@ -1,5 +1,3 @@
-"""A layout that places widgets left to right at their natural size and wraps onto the next line when out of
-room, like words in a paragraph (buttons fit their text instead of stretching into columns)."""
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt

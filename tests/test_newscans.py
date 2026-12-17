@@ -1,4 +1,3 @@
-"""New scans in live mode: Level III slices, complete SAILS passes and sweeps that fill in (no network)."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -34,8 +33,8 @@ def test_sails_keeps_the_complete_pass():
     t = Tilt(0.5, [SimpleNamespace(sweeps={"REF": full}), SimpleNamespace(sweeps={"REF": half})])
     assert t.sweep("REF") is full                                   # not the half-done second pass
     t2 = Tilt(0.5, [SimpleNamespace(sweeps={"REF": half})])
-    assert t2.sweep("REF") is half                                  # nothing complete yet: what there is
-    old = _sweep(np.arange(0, 360, 0.5))                            # an archive sweep: judged by its coverage
+    assert t2.sweep("REF") is half
+    old = _sweep(np.arange(0, 360, 0.5))
     assert Tilt(0.5, [SimpleNamespace(sweeps={"REF": old})]).sweep("REF") is old
 
 
@@ -60,7 +59,6 @@ def test_partial_sweep_fills_in_over_the_volume_before():
 
 
 def test_outlines_are_never_filled():
-    """A brush left over from another layer (the city dots) used to fill outlines, e.g. a mesoscale discussion."""
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor, QImage, QPainter, QPolygonF
     from PySide6.QtWidgets import QApplication

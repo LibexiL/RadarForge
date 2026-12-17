@@ -1,17 +1,3 @@
-"""Update check and installer.
-
-Finds newer releases on GitHub (LibexiL/RadarForge) and installs them the way this copy was installed:
-
-  windows-setup  the Windows installer: the new setup runs silently once RadarForge has closed, then starts it again
-  appimage       the Linux AppImage: the file is replaced in place (shortcuts keep working); restart to use it
-  linux-venv     Linux/install.sh: the new version's install.sh runs inside RadarForge, then restart
-  windows-venv   Windows/install.bat: RadarForge closes, the new install.bat runs in a console, then starts it again
-  portable       run.sh / run.bat from a download folder: the new ZIP is saved to Downloads
-  git            a git checkout: release notes only (update with git pull)
-  manual         anything else: release notes and the release page
-
-Nothing here touches Qt, so it can be tested on its own; ui/updates.py is the dialog.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -31,11 +17,11 @@ from . import __version__
 REPO = "LibexiL/RadarForge"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases"
 API_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
-ENV_API = "RADARFORGE_UPDATE_API"            # testing: another releases list (same JSON as GitHub's)
-ENV_OFF = "RADARFORGE_NO_UPDATE_CHECK"       # set to switch the automatic check off (tests, packagers)
+ENV_API = "RADARFORGE_UPDATE_API"
+ENV_OFF = "RADARFORGE_NO_UPDATE_CHECK"
 UA = {"User-Agent": f"RadarForge/{__version__} (update check; github.com/{REPO})"}
 CHECK_EVERY_S = 20 * 3600                    # automatic checks: about once a day
-RETRY_S = 3600                               # ... or an hour later when the release's files are still being built
+RETRY_S = 3600
 
 
 class UpdateError(Exception):
@@ -48,7 +34,6 @@ class Cancelled(Exception):
 
 # --------------------------------------------------------------------------- versions
 def parse_version(text: str):
-    """(1, 10, 0) for "v1.10.0" or "1.10.0"; None for anything else (pre-releases like 1.11.0-beta included)."""
     m = re.fullmatch(r"[vV]?(\d+(?:\.\d+){0,3})", (text or "").strip())
     if not m:
         return None
@@ -67,12 +52,12 @@ class Asset:
     name: str
     url: str
     size: int = 0
-    digest: str = ""          # "sha256:<hex>" when GitHub lists one
+    digest: str = ""
 
 
 @dataclass
 class Release:
-    version: str              # "1.11.0"
+    version: str
     tag: str                  # "v1.11.0"
     title: str
     notes: str                # markdown
@@ -89,7 +74,6 @@ class Release:
 
 
 def parse_releases(data) -> list:
-    """Releases from GitHub's JSON, newest first: drafts, pre-releases and odd tags are left out."""
     out = []
     for r in data if isinstance(data, list) else []:
         if not isinstance(r, dict) or r.get("draft") or r.get("prerelease"):
@@ -113,7 +97,6 @@ def newer_than(releases: list, current: str = __version__) -> list:
 
 
 def fetch_releases(timeout: float = 15) -> list:
-    """The published releases, newest first. Raises UpdateError with a message for the user."""
     import requests
     url = _test_api() or API_URL
     try:
@@ -135,7 +118,6 @@ CHANGELOG_URL = "https://raw.githubusercontent.com/LibexiL/RadarForge/main/CHANG
 
 
 def changelog_section(text: str, version: str) -> str:
-    """The "## <version> …" section of a changelog, without its heading ("" when there's none)."""
     lines = text.replace("\r\n", "\n").split("\n")
     out, on = [], False
     for line in lines:
@@ -151,8 +133,6 @@ def changelog_section(text: str, version: str) -> str:
 
 
 def fill_notes_from_changelog(releases: list, timeout: float = 10) -> list:
-    """Releases published without notes get them from the changelog in the repository (a release's notes
-    were empty on earlier releases of the PC app)."""
     if not any(not (r.notes or "").strip() for r in releases):
         return releases
     try:
@@ -174,7 +154,6 @@ def fill_notes_from_changelog(releases: list, timeout: float = 10) -> list:
 
 
 def combined_notes(releases: list, limit: int = 6) -> str:
-    """Markdown with the notes of every newer release, newest first."""
     releases = fill_notes_from_changelog(releases)
     parts = []
     for r in releases[:limit]:
@@ -191,7 +170,7 @@ def combined_notes(releases: list, limit: int = 6) -> str:
 @dataclass
 class Install:
     kind: str
-    path: Path | None = None      # the AppImage file, the program folder, the venv or the checkout
+    path: Path | None = None
 
 
 def _same(a: Path, b: Path) -> bool:
@@ -209,15 +188,12 @@ def _inside(path, folder) -> bool:
 
 
 def detect_install(env=None, frozen=None, plat=None, executable=None, prefix=None, package_dir=None) -> Install:
-    """Which of the install kinds (see the module notes) this copy is. Arguments are for tests."""
     env = os.environ if env is None else env
     frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
     plat = sys.platform if plat is None else plat
     exe = Path(executable or sys.executable)
     pkg = Path(package_dir or Path(__file__).resolve().parent)
     prefix = Path(prefix or sys.prefix)
-    # $APPIMAGE is inherited by everything started from inside any AppImage (a terminal, an editor): it only
-    # means *this* program when this is the packaged program running from that AppImage's own mount
     appimage, appdir = env.get("APPIMAGE"), env.get("APPDIR")
     if (plat.startswith("linux") and frozen and appimage and appdir and Path(appimage).is_file()
             and _inside(exe, appdir)):
@@ -247,7 +223,6 @@ SOURCE_KINDS = ("linux-venv", "windows-venv", "portable")
 
 
 def pick_asset(release: Release, kind: str, machine: str | None = None):
-    """The release file this install kind needs, or None (not built yet, or the kind can't install)."""
     machine = (machine or platform.machine() or "").lower()
     v = re.escape(release.version)
     if kind == "windows-setup":
@@ -270,7 +245,7 @@ def _mb(n: int) -> str:
 class Plan:
     asset: Asset | None
     text: str                 # what pressing the button does
-    button: str = ""          # empty: nothing to install from here (the release page instead)
+    button: str = ""
     waiting: bool = False     # the file this needs isn't on the release yet
 
 
@@ -309,12 +284,10 @@ def plan(install: Install, release: Release, machine: str | None = None) -> Plan
 
 # --------------------------------------------------------------------------- downloading
 def _test_api():
-    """The RADARFORGE_UPDATE_API test hook (ignored by the packaged program)."""
     return None if getattr(sys, "frozen", False) else (os.environ.get(ENV_API) or None)
 
 
 def _allowed(url: str) -> bool:
-    """Only this repository's release files (or its source archive) may be downloaded."""
     from urllib.parse import unquote, urlsplit
     try:
         u = urlsplit(url or "")
@@ -340,7 +313,6 @@ def _allowed(url: str) -> bool:
 
 
 def download(asset: Asset, dest: Path, progress=None, cancelled=None, timeout: float = 30) -> Path:
-    """Downloads [asset] to [dest] (through dest.part), checking its size and SHA-256 when GitHub gives them."""
     import requests
     if not _allowed(asset.url):
         raise UpdateError(f"unexpected download address: {asset.url}")
@@ -399,7 +371,6 @@ def updates_dir() -> Path:
 
 
 def clear_old_downloads(min_age_s: float = 3600):
-    """Removes downloads from earlier updates (at start-up; anything newer may still be in use)."""
     import time
     d = updates_dir()
     if not d.is_dir():
@@ -415,7 +386,6 @@ def clear_old_downloads(min_age_s: float = 3600):
 
 # --------------------------------------------------------------------------- source installs
 def extract_zip(zip_path: Path, dest: Path) -> Path:
-    """Extracts a release ZIP into [dest] (emptied first), refusing paths that would land outside it."""
     dest = Path(dest)
     if dest.exists():
         shutil.rmtree(dest)
@@ -434,7 +404,6 @@ def extract_zip(zip_path: Path, dest: Path) -> Path:
 
 
 def find_program(root: Path) -> Path | None:
-    """The folder holding radarforge/, Linux/ and Windows/ inside an extracted ZIP (it may be one level down)."""
     root = Path(root)
     for cand in [root] + sorted(p for p in root.iterdir() if p.is_dir()):
         if (cand / "radarforge" / "__init__.py").is_file() and (cand / "pyproject.toml").is_file():
@@ -448,7 +417,6 @@ def program_version(program: Path) -> str:
 
 
 def installer_env() -> dict:
-    """Environment for the install scripts: none of this program's Python or Qt settings."""
     env = clean_env()
     for k in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "VIRTUAL_ENV", "PYTHONNOUSERSITE"):
         env.pop(k, None)
@@ -456,8 +424,6 @@ def installer_env() -> dict:
     return env
 
 
-# The script is plain ASCII and gets every path from the environment: cmd.exe reads .cmd files in the console's
-# code page (a name like "José" in a path would break), and "call" would expand % in a path a second time.
 WINDOWS_UPDATE_SCRIPT = "\r\n".join([
     "@echo off",
     "title Updating RadarForge",
@@ -481,13 +447,11 @@ WINDOWS_UPDATE_SCRIPT = "\r\n".join([
 
 
 def windows_update_env(install_bat: Path, pid: int, pythonw: Path) -> dict:
-    """What WINDOWS_UPDATE_SCRIPT reads: the Windows folder holding install.bat, the process to wait for, pythonw."""
     return {"RF_DIR": str(Path(install_bat).parent), "RF_PID": str(int(pid)), "RF_PYW": str(pythonw),
             "RF_UPDATE": "1"}
 
 
 def windows_script_command(script: Path) -> str:
-    """cmd.exe running [script]: /d skips AutoRun scripts, /s keeps the quoted path intact (& ^ ( ) in names)."""
     return f'cmd.exe /d /s /c ""{script}""'
 
 
@@ -498,8 +462,6 @@ def venv_pythonw() -> Path:
 
 
 def start_install_sh(script: Path, log: Path, rc: Path) -> subprocess.Popen:
-    """Runs install.sh in its own session (it finishes even if RadarForge closes), output to [log]; its exit
-    code is written to [rc] when it's done."""
     for p in (log, rc):
         _unlink(p)
     Path(log).parent.mkdir(parents=True, exist_ok=True)
@@ -512,12 +474,10 @@ def start_install_sh(script: Path, log: Path, rc: Path) -> subprocess.Popen:
 
 # --------------------------------------------------------------------------- AppImage
 def appimage_temp(target: Path) -> Path:
-    """Where the new AppImage is downloaded: beside the old one, so it can be swapped in atomically."""
     return Path(target).with_name("." + Path(target).name + ".new")
 
 
 def clear_appimage_temp(target: Path):
-    """Removes a half-downloaded or not-swapped-in AppImage left beside [target] by an earlier run."""
     new = appimage_temp(target)
     for p in (new, new.with_name(new.name + ".part")):
         _unlink(p)
@@ -528,7 +488,6 @@ def appimage_writable(target: Path) -> bool:
 
 
 def replace_appimage(new: Path, target: Path):
-    """Makes [new] executable and swaps it in for [target]. The running copy keeps working (it holds the old file)."""
     new, target = Path(new), Path(target)
     os.chmod(new, new.stat().st_mode | 0o755)
     os.replace(new, target)
@@ -536,8 +495,6 @@ def replace_appimage(new: Path, target: Path):
 
 # --------------------------------------------------------------------------- Windows installer
 def setup_command(setup: Path, log: Path | None = None, pid: int | None = None) -> list:
-    """Runs the Inno Setup installer with a progress window only. /WAITPID makes it wait until this process has
-    exited (radarforge.iss, InitializeSetup); /RELAUNCH=1 makes it start RadarForge again when it's done."""
     cmd = [str(setup), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS",
            f"/WAITPID={int(pid if pid is not None else os.getpid())}", "/RELAUNCH=1"]
     if log is not None:
@@ -546,23 +503,20 @@ def setup_command(setup: Path, log: Path | None = None, pid: int | None = None) 
 
 
 # --------------------------------------------------------------------------- starting things after RadarForge closes
-_PENDING: list = []           # (args, Popen keyword arguments) started once the window has closed
+_PENDING: list = []
 _START_ENV: dict | None = None
 
 
 def remember_environment():
-    """Called first thing by app.main: the environment before the OpenGL set-up changes it."""
     global _START_ENV
     _START_ENV = dict(os.environ)
 
 
 def clean_env() -> dict:
-    """The environment RadarForge was started with, without what the AppImage runtime, PyInstaller and the
-    OpenGL set-up added (variables the user set themselves, e.g. for the graphics card, are kept)."""
     env = dict(_START_ENV if _START_ENV is not None else os.environ)
     for k in ("APPIMAGE", "APPDIR", "ARGV0", "OWD", "RADARFORGE_GL_ATTEMPT"):
         env.pop(k, None)
-    if _START_ENV is None:            # no snapshot: drop what the OpenGL set-up may have added
+    if _START_ENV is None:
         try:
             from .gl_setup import PLATFORMS
             for _k, _l, penv in PLATFORMS:
@@ -571,8 +525,6 @@ def clean_env() -> dict:
         except Exception:
             pass
         env.pop("PYOPENGL_PLATFORM", None)
-    # PyInstaller's bootloader marks its own child processes with these; a program started from here (the new
-    # AppImage, or RadarForge.exe started again by the Windows setup) must start as a fresh program instead
     for k in [k for k in env if k.startswith("_PYI_") or k == "_MEIPASS2"]:
         env.pop(k)
     if getattr(sys, "frozen", False):
@@ -592,7 +544,6 @@ def clean_env() -> dict:
 
 
 def relaunch_args(install: Install) -> list:
-    """The command that starts this program again (keeping the graphics options it was started with)."""
     flags = [a for a in sys.argv[1:] if a in ("--x11", "--software", "--safe-graphics", "--no-live")]
     if install.kind == "appimage" and install.path is not None:
         return [str(install.path)] + flags
@@ -602,8 +553,6 @@ def relaunch_args(install: Install) -> list:
 
 
 def run_after_exit(args, console: bool = False, extra_env: dict | None = None):
-    """Starts [args] (a list, or on Windows a command line) once RadarForge's window has closed and its settings
-    are saved (see app.main). [console]: a new console window (Windows), with the installer environment."""
     kw = {"env": clean_env() if not console else installer_env(), "close_fds": True}
     if extra_env:
         kw["env"].update(extra_env)
@@ -621,12 +570,11 @@ def pending() -> list:
 
 
 def start_pending() -> list:
-    """Called by app.main after the window has closed. Returns (command, error) for anything that didn't start."""
     failed = []
     if not _PENDING:
         return failed
     if sys.platform == "win32" and getattr(sys, "frozen", False):
-        try:                      # PyInstaller's DLL folder must not leak into the programs started here
+        try:
             import ctypes
             ctypes.windll.kernel32.SetDllDirectoryW(None)
         except Exception:

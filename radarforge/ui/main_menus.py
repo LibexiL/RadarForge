@@ -1,15 +1,3 @@
-"""Toolbar, timeline bar, menus, status bar and keyboard shortcuts.
-
-Where things live (one home per topic):
-  File      data in (files, archive) and pictures out (export), settings
-  View      how the radar is drawn: layout, smoothing, dealiasing, Σ trail, colour bars, theme, panels
-  Radar     which radar and when: radars, favourites, live / archive, frames, tilts, storm motion
-  Layers    everything drawn on the map, grouped: warnings & SPC, weather data, Level III, map
-  Tools     mouse tools and storm analysis
-  Location  my location, saved places and their alerts
-  Panels    side and tool panels
-  Help      shortcuts, the radar guide, learn mode, component check, about
-"""
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QKeyCombination, QObject, QSize, Qt
@@ -24,12 +12,10 @@ from ..features import models as models_mod
 LAYOUT_NAMES = {1: "1 panel", 2: "2 panels side by side", 3: "3 panels side by side", 4: "4 panels (2 × 2)",
                 5: "5 panels (3 over 2)", 6: "6 panels (3 × 2)"}
 LOOP_FPS = (2, 4, 6, 8, 10, 15)
-LOOP_FRAMES = (6, 10, 12, 15, 20, 24, 30, 36, 48, 60)    # 10 is the default (1.14)
+LOOP_FRAMES = (6, 10, 12, 15, 20, 24, 30, 36, 48, 60)
 
 
 class _Arrows(QObject):
-    """Application-wide arrow keys: ← → step through the scans, ↑ ↓ through the tilts."""
-
     def __init__(self, win):
         super().__init__(win)
         self.win = win
@@ -67,8 +53,6 @@ class _Arrows(QObject):
 
 
 class MenusMixin:
-    """Part of MainWindow: toolbar, timeline bar, menus, status bar and keyboard shortcuts."""
-
     # ------------------------------------------------------------------ helpers
     def _tb_button(self, tb, action, text_beside=True):
         tb.addAction(action)
@@ -83,7 +67,6 @@ class MenusMixin:
     PEN_WIDTHS = (("Thin", 2.5), ("Medium", 3.5), ("Thick", 6.0))
 
     def _pen_menu(self):
-        """The pen's colours, widths, undo and clear (the arrow beside its button)."""
         from PySide6.QtGui import QColor, QIcon, QPixmap
         m = QMenu(self)
         colors = QActionGroup(m)
@@ -130,7 +113,6 @@ class MenusMixin:
         self.settings.save()
 
     def _iconize(self, target, name):
-        """Give an action / button a themed icon (re-tinted when the theme changes)."""
         from . import icons
         target.setIcon(icons.icon(name))
         self._icon_targets.append((target, name))
@@ -156,7 +138,6 @@ class MenusMixin:
 
     @staticmethod
     def _header(menu, text):
-        """A small bold caption between menu groups (Fusion draws addSection() as a bare line)."""
         if menu.actions():
             menu.addSeparator()
         a = menu.addAction(text.replace("&", "&&"))      # a caption, not a mnemonic
@@ -174,7 +155,6 @@ class MenusMixin:
         return sub
 
     def _radio(self, menu, items, current, fn, optional=False):
-        """Radio items [(value, label)] calling fn(value); returns the actions (value in .data())."""
         grp = QActionGroup(self)
         if optional:
             grp.setExclusionPolicy(QActionGroup.ExclusionPolicy.ExclusiveOptional)
@@ -191,9 +171,7 @@ class MenusMixin:
         return acts
 
     def _show_menu_checks(self):
-        """Fusion draws an on/off item's icon *instead of* its tick, so its state can't be seen in a menu.
-        Those items keep their icon on the toolbar and show the tick in menus."""
-        seen = {}                        # id -> action: holding the wrapper keeps its id from being reused
+        seen = {}
 
         def walk(menu):
             for a in menu.actions():
@@ -202,7 +180,7 @@ class MenusMixin:
                 seen[id(a)] = a
                 if a.menu() is not None:
                     walk(a.menu())
-                elif a.isCheckable():                # (toolbar icons are only set once the theme applies)
+                elif a.isCheckable():
                     a.setIconVisibleInMenu(False)
         for a in self.menuBar().actions():
             if a.menu() is not None:
@@ -210,8 +188,6 @@ class MenusMixin:
 
     @staticmethod
     def _sync_radio(acts, value):
-        """Tick the radio item whose value matches (none when nothing matches, for optional groups).
-        (The items act on triggered, so setChecked here only updates what mirrors them: the panel chips.)"""
         for a in acts:
             on = a.data() == value
             if a.isChecked() != on:
@@ -234,8 +210,7 @@ class MenusMixin:
         tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.addToolBar(tb)
         self.main_tb = tb
-        self._icon_targets = []           # (action or button, icon name) re-tinted when the theme changes
-        # ≡: every menu (the menu bar itself is hidden: the map gets the room)
+        self._icon_targets = []
         self.menu_btn = QToolButton()
         self.menu_btn.setToolTip("Menu: File, View, Radar, Models, Layers, Tools, Panels, Help (F10)")
         self.menu_btn.setPopupMode(QToolButton.InstantPopup)
@@ -277,7 +252,6 @@ class MenusMixin:
         self.open_act.setToolTip("Open Level II / Level III files (Ctrl+O)")
         self.open_act.triggered.connect(self.open_files)
         self._icon_targets.append((self.open_act, "open"))
-        # one button for where the data comes from: shows "Live" / "Archive" / "Files", its menu switches
         self.source_btn = QToolButton()
         self.source_btn.setPopupMode(QToolButton.InstantPopup)
         self.source_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
@@ -292,12 +266,10 @@ class MenusMixin:
         self._sync_source_btn()
         tb.addSeparator()
 
-        # layout: one button with a menu (the six layouts used to take six buttons)
         self.layout_group = QActionGroup(self)
         cur = int(self.settings["layout"])
         layout_menu = QMenu(self)
         for n in range(1, 7):
-            # "\t1" shows the key in menus; the keys themselves are window shortcuts (see _shortcuts)
             act = QAction(f"{LAYOUT_NAMES[n]}\t{n}", self, checkable=True)
             act.setToolTip(f"{LAYOUT_NAMES[n]} ({n})")
             act.setData(n)
@@ -363,7 +335,6 @@ class MenusMixin:
         self._update_sm_label()
         self.rail.addSeparator()
 
-        # display switches (GR2Analyst-style): smoothing, velocity dealiasing, max-value trail
         self.smooth_act = QAction("Smoothing", self, checkable=True)
         self.smooth_act.setChecked(bool(self.settings["gpu_smooth"]))
         self.smooth_act.setShortcut(QKeySequence("S"))
@@ -385,10 +356,8 @@ class MenusMixin:
         for a, ic in ((self.smooth_act, "smooth"), (self.dealias_act, "dealias"), (self.trail_act, "trail")):
             self._tb_button(self.rail, a, text_beside=False)
             self._icon_targets.append((a, ic))
-        self._build_models_toolbar(tb)    # model / run / area pickers (shown in the Models view)
+        self._build_models_toolbar(tb)
 
-        # panel switches live in the menu bar's free right-hand corner, so they're never pushed off a
-        # narrow window: [Quick] [Side panel] (Quick is added once the panels exist)
         self.side_act = QAction("Drawer", self, checkable=True)
         self.side_act.setToolTip("Open / fold away the drawer at the right (F9)")
         self.side_act.setShortcut(QKeySequence("F9"))
@@ -415,7 +384,6 @@ class MenusMixin:
             self.layout_btn.setToolTip(f"Panel layout: {LAYOUT_NAMES.get(n, n)} (keys 1 … 6)")
 
     def _sync_source_btn(self):
-        """The data-source button's words and icon follow the mode (called every second, cheaply)."""
         b = getattr(self, "source_btn", None)
         if b is None:
             return
@@ -439,9 +407,6 @@ class MenusMixin:
             b.style().polish(b)
 
     def _fit_toolbar(self):
-        """Narrow windows: first drop the words beside the toolbar icons, then shorten the radar and storm
-        motion buttons (tooltips still say what everything is), so every button stays visible instead of
-        disappearing into the overflow arrow."""
         tb = getattr(self, "main_tb", None)
         if tb is None:
             return
@@ -458,13 +423,12 @@ class MenusMixin:
             if isinstance(sm, QToolButton):
                 sm.setToolButtonStyle(Qt.ToolButtonIconOnly if level >= 2 else Qt.ToolButtonTextBesideIcon)
             self.site_btn.setText(labels[0] if level >= 2 else labels[1])
-            # the warning toggles: full names, then short codes, then just the coloured dots
             for b, full, short in chips:
                 b.setText(full if level < 2 else short)
                 b.setToolButtonStyle(Qt.ToolButtonIconOnly if level >= 4 else Qt.ToolButtonTextBesideIcon)
                 b.setToolTip(f"{full}: show on the map and in the Warnings panel")
             wb = getattr(self, "wbar", None)
-            if wb is not None:                          # the warning switches: just the dots when it's tight
+            if wb is not None:
                 wb.set_compact(level >= 3)
             for _a, vb in getattr(self, "view_btns", {}).values():      # Radar / Models: just the icons
                 vb.setToolButtonStyle(Qt.ToolButtonIconOnly if level >= 3 else Qt.ToolButtonTextBesideIcon)
@@ -492,8 +456,6 @@ class MenusMixin:
 
     # ------------------------------------------------------------------ timeline (bottom)
     def _build_timeline(self):
-        """Frame / loop controls: the left part of the one bar along the bottom (the status bar, see
-        _build_status)."""
         tb = _FullToolBar("Timeline", self)
         tb.setObjectName("timeline_toolbar")
         tb.setMovable(False)
@@ -533,7 +495,6 @@ class MenusMixin:
         self.time_label.setFont(f)
         tb.addWidget(self.time_label)
         tb.addSeparator()
-        # loop speed and length, one click away (GR's animation settings)
         self.fps_btn = QToolButton()
         self.fps_btn.setPopupMode(QToolButton.InstantPopup)
         self.fps_btn.setToolTip("Loop speed")
@@ -584,7 +545,7 @@ class MenusMixin:
         from ..data.frames import VOLUMES, volume_capacity
         VOLUMES.capacity = volume_capacity(self.settings)
         if self.data.mode == "live":
-            self.data.loop_length_changed()     # shorter: trimmed now; longer: the older volumes load now
+            self.data.loop_length_changed()
         self._status_msg(f"Loop length: {n} frames" + (" (live)" if self.data.mode == "live" else ""))
 
     # ------------------------------------------------------------------ menus
@@ -692,8 +653,6 @@ class MenusMixin:
         self._act(tl, "Lowest tilt", lambda: self.set_tilt_elev(0.0), None)
 
     def _menu_layers(self, m):
-        """Grouped like the side panels: presets, the three weather panels (Severe, Winter, Tropical), then the
-        Layers panel's general groups."""
         self._header(m, "Presets")
         self._menu_presets(m)
         self._header(m, "Weather")
@@ -750,7 +709,6 @@ class MenusMixin:
         self._act(sev, "Severe panel", lambda: self.show_panel("severe"), None)
         win = self._submenu(m, "Winter", "snow")
         self._menu_winter(win)
-        # (it was alone in a "Radar overlays" submenu: the rain / snow line aloft, so here)
         self._overlay_act(win, "melting_layer", "Melting layer (Level III N0M)")
         win.addSeparator()
         self._act(win, "Winter model maps (type, snow, ice, temperature)",
@@ -857,7 +815,6 @@ class MenusMixin:
         self._act(m, "About RadarForge", self.show_about, None, icon="info")
 
     def _fill_source_menu(self):
-        """NOAA on AWS or one of the polling servers (Settings → Loop & live)."""
         m = self.source_menu
         m.clear()
         grp = QActionGroup(m)
@@ -902,8 +859,8 @@ class MenusMixin:
     def _build_status(self):
         sb = self.statusBar()
         sb.setSizeGripEnabled(False)
-        sb.addWidget(self.timeline_tb, 5)          # loop controls and messages share one bar; the controls
-        self.readout = _ElideLabel("")             # never shrink (_FullToolBar), the texts shorten with … instead
+        sb.addWidget(self.timeline_tb, 5)
+        self.readout = _ElideLabel("")
         self.readout.setMaximumWidth(16777215)
         sb.addWidget(self.readout, 2)
         self.prog = QProgressBar()
@@ -936,9 +893,6 @@ class MenusMixin:
         sc(Qt.Key_Right, lambda: self.step_frame(1))
         sc(Qt.Key_Up, lambda: self.step_tilt(1))
         sc(Qt.Key_Down, lambda: self.step_tilt(-1))
-        # the arrows work wherever the keyboard focus is (a drawer page, the timeline, a chip…), not only
-        # over the map: anything that would otherwise scroll or move with them hands them over, except
-        # text boxes, number boxes, lists and open menus
         from PySide6.QtWidgets import QApplication
         QApplication.instance().installEventFilter(_Arrows(self))
         sc(Qt.Key_Space, self.toggle_play)
@@ -951,7 +905,6 @@ class MenusMixin:
         sc("N", lambda: self.set_tool("pen"))
         sc("Ctrl+Z", self._pen_undo)
         sc(Qt.Key_Escape, self._escape)
-        # 1 … 6 panels: the number keys, the number pad, and Alt+number as before
         for n in range(1, 7):
             keypad = QKeySequence(QKeyCombination(Qt.KeypadModifier, Qt.Key(Qt.Key_0 + n)))
             for key in (QKeySequence(str(n)), keypad, QKeySequence(f"Alt+{n}")):
@@ -1016,16 +969,11 @@ class MenusMixin:
 
 
 class _FullToolBar(QToolBar):
-    """A toolbar that is never squeezed below its contents (in the bottom bar: the loop controls keep their room
-    and the messages beside them give way)."""
-
     def minimumSizeHint(self):
         return self.sizeHint()
 
 
 class _ElideLabel(QLabel):
-    """A one-line label that shortens its text with … when there isn't room (the whole text in its tooltip)."""
-
     def __init__(self, text=""):
         super().__init__()
         self._full = ""
@@ -1055,9 +1003,6 @@ class _ElideLabel(QLabel):
 
 
 class _TrayToolBar(QToolBar):
-    """The main toolbar: each group of buttons (between separators) sits on its own faint rounded tray, so the
-    toolbar reads as a few tidy groups instead of a long row of icons. The separators themselves are just gaps."""
-
     def paintEvent(self, ev):
         super().paintEvent(ev)
         from PySide6.QtCore import QRectF

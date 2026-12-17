@@ -1,4 +1,3 @@
-"""GR2Analyst-style polling servers: dir.list parsing and incremental (byte-range) downloads."""
 import http.server
 import threading
 
@@ -86,10 +85,10 @@ def test_growing_file_downloads_only_new_bytes(server):
     assert len(files) == 1
     p1 = pc.fetch(files[0])
     assert open(p1, "rb").read() == b"A" * 1000
-    assert pc.fetch(files[0]) is None                       # same size in dir.list: nothing to do
+    assert pc.fetch(files[0]) is None
     _Server.files["KDDC_20261007_201643"] += b"B" * 500       # the radar scanned some more
     p2 = pc.fetch(pc.list()[0])
     assert open(p2, "rb").read() == b"A" * 1000 + b"B" * 500
-    assert _Server.log == [("200", 0), ("206", 1000)]       # the second time only the new part
-    assert p1 != p2                                          # a new path for each revision
+    assert _Server.log == [("200", 0), ("206", 1000)]
+    assert p1 != p2
 

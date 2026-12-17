@@ -1,10 +1,3 @@
-"""The warning-type switches at the right end of the main toolbar: one compact strip, one click per type.
-
-Each type is a coloured dot (its warning line colour) and a short code - TOR, SVR, FFW, WIN, TRO, OTH, WAT. A
-click turns that type on or off on the map and in the Warnings panel; off types show a hollow dot and dimmed
-code. Right-click a type to show only it, or to turn everything back on. In a narrow window the codes go and just
-the dots stay.
-"""
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
@@ -15,13 +8,11 @@ from PySide6.QtWidgets import QMenu, QToolTip, QWidget
 class WarningToggles(QWidget):
     changed = Signal()
 
-    PAD_X = 8            # inside each segment (full mode)
+    PAD_X = 8
     DOT = 8.0
     GAP = 5              # dot to code
 
     def __init__(self, items, color_of, open_panel=None, parent=None):
-        """[items]: [(key, full name, short code, line code, checkable button holding the state)];
-        [color_of](line code) -> (r, g, b); [open_panel]() opens the Warnings panel."""
         super().__init__(parent)
         self.items = list(items)
         self.color_of = color_of
@@ -108,7 +99,6 @@ class WarningToggles(QWidget):
                 hv.setAlpha(26)
                 p.setPen(Qt.NoPen)
                 p.setBrush(hv)
-                # (the end segments follow the tray's rounded ends)
                 p.save()
                 clip = QRectF(r.adjusted(0.5, 0.5, -0.5, -0.5))
                 p.setClipRect(clip)

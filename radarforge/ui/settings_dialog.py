@@ -1,4 +1,3 @@
-"""Settings window (categories on the left) and the theme editor."""
 from __future__ import annotations
 
 import copy
@@ -61,7 +60,6 @@ from .settings_editors import (
 
 
 def theme_preview_icon(t, w=72, h=40):
-    """A little swatch picture of a theme: window, accent, map, lines."""
     pm = QPixmap(w, h)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
@@ -190,7 +188,6 @@ class SettingsDialog(QDialog):
         f.addRow("Map lines", self.maps_under)
         f.addRow("", _hint("Echoes then cover the map lines. Off: the lines are drawn on top, so they show "
                            "through the storms. Also in Layers → Map."))
-        # (these had a page of their own, "Environment")
         self.fz = QDoubleSpinBox()
         self.fz.setRange(0, 25000)
         self.fz.setSingleStep(500)
@@ -288,7 +285,6 @@ class SettingsDialog(QDialog):
         places = QPushButton("Saved locations && alerts…")
         places.clicked.connect(lambda: self.main.open_locations() if self.main is not None else None)
         f.addRow("Places", places)
-        # (these were at the bottom of the warning colours)
         self.go_nearest = QCheckBox("Going to a warning switches to the radar nearest it")
         self.go_nearest.setChecked(bool(self.s["go_to_nearest_radar"]))
         f.addRow("Warnings", self.go_nearest)
@@ -423,7 +419,6 @@ class SettingsDialog(QDialog):
             self._fill_servers("aws" if self.source.currentData() == gone["url"] else None)
 
     def _server_test(self):
-        """Lists the current radar on the selected server (or the one chosen above)."""
         i = self.server_list.currentRow()
         url = self.servers[i]["url"] if 0 <= i < len(self.servers) else self.source.currentData()
         if not url or url == "aws":
@@ -584,7 +579,7 @@ class SettingsDialog(QDialog):
         row.addWidget(reset)
         lay.addLayout(row)
         self._map_style_dirty = False
-        self._map_style_reset(preview=False)          # opening Settings must not re-style the whole app
+        self._map_style_reset(preview=False)
         return w
 
     def _map_style_base(self):
@@ -613,7 +608,6 @@ class SettingsDialog(QDialog):
             self._previewed = True
 
     def _save_map_style(self):
-        """OK: keep the map style edits (a built-in theme becomes a user copy). Returns the theme name to use."""
         base = self._map_style_base()
         t = self.map_style.apply_to(base)
         src = self._current_theme() or {}
@@ -893,7 +887,7 @@ class SettingsDialog(QDialog):
             if (line["color"].lower()[:7], round(line["width"], 2), line["kind"]) != (c, round(wdt, 2), k):
                 lines[code] = {"color": line["color"].lower()[:7], "width": round(line["width"], 2), "kind": line["kind"]}
         s["warning_lines"] = lines
-        s["warning_colors"] = {}           # 1.5.0 colours now live in warning_lines
+        s["warning_colors"] = {}
         s["go_to_nearest_radar"] = self.go_nearest.isChecked()
         s["warning_flash_s"] = self.flash_s.value()
         s["volume_cache"] = self.vcache.value()
@@ -914,5 +908,4 @@ class SettingsDialog(QDialog):
 
 
 # --------------------------------------------------------------------------- #
-# theme editor
 # --------------------------------------------------------------------------- #

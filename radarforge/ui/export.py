@@ -1,4 +1,3 @@
-"""Exports: annotated pictures, loop animations (GIF / MP4) and the briefing view."""
 from __future__ import annotations
 
 import threading
@@ -25,7 +24,6 @@ def qimage_to_rgb(img: QImage) -> np.ndarray:
 
 
 def encode_gif(frames: list, durations_ms: list, path: str):
-    """Animated GIF (loops forever). frames: H x W x 3 arrays; one duration per frame."""
     from PIL import Image
     imgs = [Image.fromarray(f).quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
             for f in frames]
@@ -54,7 +52,6 @@ def encode_mp4(frames: list, durations_ms: list, path: str, fps: float):
 
 
 def durations(n: int, fps: float, dwell_s: float) -> list:
-    """Milliseconds per frame: 1/fps each, plus the dwell on the last one."""
     step = 1000.0 / max(0.5, fps)
     out = [step] * n
     if n:
@@ -69,7 +66,6 @@ def _local(t: datetime) -> str:
 
 
 def annotate(main, img: QImage) -> QImage:
-    """The map picture with a title bar (radar, time) and a details bar (products, storm motion, warnings)."""
     from ..data.sites import get_site
     dpr = img.devicePixelRatio() or 1.0
     w = img.width()
@@ -118,7 +114,6 @@ def annotate(main, img: QImage) -> QImage:
 
 
 def grab_map(main, legend=True) -> QImage:
-    """The map as drawn now, with colour bars forced on when legend=True."""
     view = main.view
     old = view.show_legend
     if legend and not old:
@@ -191,8 +186,6 @@ class LoopExportDialog(QDialog):
 
 
 class LoopRecorder:
-    """Steps through the frames, waits until every panel has drawn, grabs each, then encodes in a thread."""
-
     def __init__(self, main, opts: dict, path: str):
         self.main, self.opts, self.path = main, opts, path
         self.indices = list(range(opts["first"], opts["last"] + 1))
@@ -237,8 +230,7 @@ class LoopRecorder:
                 self.prog.setLabelText(f"Drawing frame {self.k + 1} of {len(self.indices)}… (decoding radar data)")
             return
         if not m.panels_ready():
-            self.late += 1                    # gave up waiting: this frame may show the previous image
-        # the window's last paint can predate the newest panel image: ask for a paint and grab after it
+            self.late += 1
         if self.paint_target is None:
             self.paint_target = m.view.paint_serial
             m.view.update()
@@ -298,9 +290,6 @@ class LoopRecorder:
 
 # --------------------------------------------------------------------------- briefing view
 class BriefingDialog(QDialog):
-    """A clean picture-and-summary page: the map, plus warnings, reports, SPC and storm motion beside it.
-    It follows the frame you're on; save it as a PNG for a briefing or a post."""
-
     def __init__(self, main):
         super().__init__(main)
         self.main = main

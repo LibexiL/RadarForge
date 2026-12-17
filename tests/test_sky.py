@@ -36,7 +36,6 @@ def test_sky_bluer_overhead_and_haze_greyer():
 def test_noise_tiles():
     n = sky.noise_volume(32)
     assert n.shape == (32, 32, 32) and n.dtype == np.uint8
-    # wraps: opposite faces are as alike as neighbouring slices
     edge = np.abs(n[0].astype(int) - n[-1].astype(int)).mean()
     inner = np.abs(n[10].astype(int) - n[11].astype(int)).mean()
     assert edge < inner * 2.5

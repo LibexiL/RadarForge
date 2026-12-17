@@ -1,4 +1,3 @@
-"""Place search: the built-in town list, typed coordinates and OpenStreetMap answers (no network)."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

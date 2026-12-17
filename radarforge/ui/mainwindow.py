@@ -1,4 +1,3 @@
-"""RadarForge main window."""
 from __future__ import annotations
 
 import math
@@ -65,8 +64,6 @@ class _ImageJob(QRunnable):
             traceback.print_exc()
             res = {"error": str(exc)}
         finally:
-            # PySide can hold on to a finished runnable for a while: don't let it keep the job's frames (and
-            # with them whole volumes) alive
             self.fn = None
         self.relay.imageReady.emit(self.panel, res)
 
@@ -86,8 +83,6 @@ class _Bg(QRunnable):
 
 
 class _Lazy3D(QWidget):
-    """Stand-in for the 3-D panel; the OpenGL view inside is created on first show."""
-
     def __init__(self, main):
         super().__init__()
         self.main = main
@@ -109,7 +104,7 @@ class _Lazy3D(QWidget):
 
 class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, LayersMixin, StormToolsMixin, LocationMixin,
                  ExportMixin, DataLayersMixin, UpdatesMixin, QMainWindow):
-    stateChanged = Signal()          # frame / panel / tilt / product changed (side panels refresh)
+    stateChanged = Signal()
     cursorInfo = Signal(object)      # dict for the cursor inspector
 
     def __init__(self, settings):
@@ -121,14 +116,13 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self.data = DataManager(settings, self)
         self.view = RadarView()
         self.ws = Workspace(self.view.make_container(), self)
-        self.ws.center_overlay = self.view.set_overlay_image     # drop zones over the (native) map
+        self.ws.center_overlay = self.view.set_overlay_image
         self.view.drop_handler = self._view_drag
-        # the map (with the 3-D / cross-section panels beside it when open) and the drawer at the right
         from PySide6.QtWidgets import QSplitter
         self.body_split = QSplitter(Qt.Horizontal)
         self.body_split.setObjectName("bodySplit")
         self.body_split.setChildrenCollapsible(False)
-        self.body_split.setHandleWidth(6)            # (a grab-able edge: drag it to make the drawer wider)
+        self.body_split.setHandleWidth(6)
         self.body_split.addWidget(self.ws)
         self.setCentralWidget(self.body_split)
         self.frame_index = -1
@@ -138,7 +132,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self.playing = False
         self._palettes: dict = {}
         self._panel_req: dict = {}
-        self._panel_done: dict = {}          # panel -> request whose image is shown (loop export waits on it)
+        self._panel_done: dict = {}
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(3)
         self.bg_pool = QThreadPool(self)
@@ -150,7 +144,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self._frames_timer.setSingleShot(True)
         self._frames_timer.setInterval(200)
         self._frames_timer.timeout.connect(self._apply_frames_changed)
-        self._prefetch_timer = QTimer(self)       # volumes decoded / Level III arriving: images made in a batch
+        self._prefetch_timer = QTimer(self)
         self._prefetch_timer.setSingleShot(True)
         self._prefetch_timer.setInterval(300)
         self._prefetch_timer.timeout.connect(lambda: self._prefetch())
@@ -174,8 +168,8 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self.spc._view = self.view
         self.my_location = MyLocation(settings)
         self._notified = dict(settings["notified_warnings"] or {})
-        self._init_data_layers()          # satellite, lightning, MRMS, obs, storm flags; sets the overlay lists
-        self._init_models()               # the Models view (its toolbar pickers are built with the toolbar)
+        self._init_data_layers()
+        self._init_models()
         for sig in (self.warnings.changed, self.placefiles.changed, self.chasers.changed, self.spc.changed):
             sig.connect(self.view.update)
         for ov in (self.warnings, self.placefiles, self.chasers, self.spc):
@@ -190,11 +184,11 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self._build_timeline()
         self._build_menus()
         self._build_status()
-        self._init_updates()             # after the status bar: the "Update to …" button lives there
+        self._init_updates()
         self._build_panels()
-        self._build_warning_bar()        # the warning type toggles, right end of the toolbar
-        self._build_search()             # the place search box, left of Quick in the menu bar's corner
-        self._finish_header()            # the menus behind ≡, the search box and drawer button in the top bar
+        self._build_warning_bar()
+        self._build_search()
+        self._finish_header()
         self._shortcuts()
         self._show_menu_checks()
         self.setAcceptDrops(True)
@@ -240,13 +234,13 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
                 self.restoreGeometry(bytes.fromhex(g))
             except Exception:
                 pass
-        WS_VERSION = 5          # 1.10: Quick panel; 1.20: Layers + Models…; 1.26: side panels in the drawer
+        WS_VERSION = 5
         if int(settings["workspace_version"] or 0) < WS_VERSION or not self.ws.restore(settings["workspace"] or {}):
             self.ws.apply_default(self.width(), self.height())
             settings["workspace_version"] = WS_VERSION
         for key in self.drawer.keys():
             if self.ws.is_open(key):
-                self.drawer.take_out(key)              # (the saved layout has it out of the drawer)
+                self.drawer.take_out(key)
         self.drawer.restore(settings.get("drawer") or {})
         dw = int(settings.get("drawer_width") or 400)
         QTimer.singleShot(0, lambda: self._size_drawer(dw))
@@ -254,8 +248,8 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self._sync_side_act()
         self.apply_theme(settings["theme"], save=False)
         from ..data.level2 import release_memory, warm_up
-        QTimer.singleShot(1500, warm_up)          # start decoder processes before they're needed
-        self._trim_timer = QTimer(self)           # hand freed memory back to the system now and then (Linux;
+        QTimer.singleShot(1500, warm_up)
+        self._trim_timer = QTimer(self)
         self._trim_timer.timeout.connect(lambda: self.playing or release_memory())   # not mid-loop: can take ~50 ms)
         self._trim_timer.start(60_000)
 
@@ -310,8 +304,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self.body_split.setStretchFactor(1, 0)
         self.drawer.toggled.connect(lambda on: (self._sync_side_act(), self._drawer_toggled(on)))
         self.drawer.shown.connect(lambda _k: (self._update_l3_needs(), self.stateChanged.emit()))
-        # any drawer panel can come out as a window of its own (and be docked anywhere by its tab); closing it
-        # puts it back
         for key in self.drawer.keys():
             ws.register_external(key, self.drawer._titles.get(key, key), self.drawer._slots[key].panel, "drawer")
         self.drawer.popOut.connect(self._pop_out_panel)
@@ -319,7 +311,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self.xs_win = CrossSectionWindow(self)
         self.xs_win.closed.connect(self._xsection_closed)
         ws.register("xsection", "Cross Section", self.xs_win, "tool")
-        # the 3-D view has its own OpenGL widget: only create it when the panel is first opened
         self.v3d_host = _Lazy3D(self)
         ws.register("3d", "3D Volume", self.v3d_host, "tool", prefer=("right", 0.48))   # beside the map, big
         ws.panelClosed.connect(self._panel_closed)
@@ -346,15 +337,11 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         tip = pm.addAction("Tip: the 3-D and cross-section panels can be dragged by their tab")
         tip.setEnabled(False)
 
-    # the warning-type toggles live at the right end of the main toolbar (they were a block in the Warnings panel)
     WBAR = (("TOR", "Tornado", "TOR", "TOR"), ("SVR", "Severe", "SVR", "SVR"), ("FFW", "Flood", "FFW", "FFW"),
             ("WIN", "Winter", "WIN", "WSW"), ("TRO", "Tropical", "TRO", "HUW"), ("OTH", "Other", "OTH", "SPS"),
             ("WAT", "Watches", "WAT", "TOA"))
 
     def _build_warning_bar(self):
-        """The warning-type switches at the right end of the main toolbar: a compact strip of coloured dots and
-        short codes, one click per type (see warning_toggles.py). The state lives in the Warnings panel's
-        (hidden) filter buttons, so the menus and the panel stay in step."""
         from ..features.warnings import line_style
         from .warning_toggles import WarningToggles
         tb = self.main_tb
@@ -373,7 +360,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self._wbar = self.wbar
 
     def _wbar_colours(self):
-        """(Settings → Warnings changed a colour: the dots follow.)"""
         w = getattr(self, "wbar", None)
         if w is not None:
             w.update()
@@ -385,8 +371,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
             self.v3d_win.on_closed()
 
     def _finish_header(self):
-        """One slim bar along the top: the menu bar is hidden, its menus go behind the ≡ button (their keyboard
-        shortcuts still work), and the place search and the drawer button move into the bar."""
         mb = self.menuBar()
         menu = QMenu(self.menu_btn)
         for a in mb.actions():
@@ -399,7 +383,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
                 if a.menu() is not None:
                     walk(a.menu())
                 elif not a.isSeparator() and not a.shortcut().isEmpty():
-                    self.addAction(a)                 # (shortcuts of a hidden menu bar's items: kept working)
+                    self.addAction(a)
         for a in mb.actions():
             if a.menu() is not None:
                 walk(a.menu())
@@ -413,18 +397,16 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
 
     def show_panel(self, key):
         if key in self.drawer.keys() and self.ws.is_open(key):
-            self.ws.show_panel(key)                    # (out of the drawer: bring its window / dock forward)
+            self.ws.show_panel(key)
         elif not self.drawer.show_key(key):
             self.ws.show_panel(key)
 
     def panel_open(self, key):
-        """Whether a panel is showing (in the drawer, or docked / floating)."""
         if key in self.drawer.keys():
             return self.ws.is_open(key) or self.drawer.is_open(key)
         return self.ws.is_open(key)
 
     def _pop_out_panel(self, key, gpos):
-        """A drawer panel into a window of its own at [gpos] (the drawer page shows a note meanwhile)."""
         from PySide6.QtCore import QPoint, QSize
         if self.ws.is_open(key):
             self.ws.show_panel(key)
@@ -433,12 +415,11 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         w.setParent(self.ws)
         size = QSize(max(340, self.drawer.width() - 60), max(420, min(720, self.height() - 160)))
         self.ws.float_panel(key, gpos - QPoint(size.width() // 2, 14), size)
-        self.drawer.set_open(False)            # the panel took its page with it: give the map the room back
+        self.drawer.set_open(False)
         self._status_msg(f"{self.drawer._titles.get(key, key)} is in its own window: drag its tab to dock it "
                          "anywhere, close it to put it back in the drawer")
 
     def _drawer_panel_closed(self, key):
-        """A panel taken out of the drawer was closed: back into the drawer it goes."""
         if key in self.drawer.keys():
             self.drawer.put_back(key, self.ws.widget(key))
             self.drawer.show_key(key)
@@ -449,7 +430,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self.body_split.setSizes([total - w, w])
 
     def _drawer_toggled(self, on):
-        """Folded: just the drawer's buttons stay (the map gets the room); open: back to its width."""
         total = sum(self.body_split.sizes()) or self.width()
         if on:
             w = int(self.settings.get("drawer_width") or 400)
@@ -463,7 +443,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
             self.drawer.setMaximumWidth(nav)
             self.body_split.setSizes([total - nav, nav])
 
-    def show_dock(self, key):          # older name, kept for scripts
+    def show_dock(self, key):
         self.show_panel(key)
 
     def toggle_side_panel(self):
@@ -493,7 +473,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         return theme
 
     def preview_theme(self, theme):
-        """Apply a theme (dict) to the interface and the map without remembering it."""
         theme = themes.normalize(theme)
         app = QApplication.instance()
         themes.apply_ui(app, theme)
@@ -580,7 +559,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self.view.set_box(None)
         self._set_site_projection(sid)
         if center is not None:
-            # same map location stays under the view after re-centring the projection on the new radar
             x, y = aeqd_forward(center[0], center[1], self.view.lat0, self.view.lon0)
             self.view.set_view(float(x), float(y), self.view.scale)
         else:
@@ -589,7 +567,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self.data.set_site(sid)
         self._update_l3_needs()
         if was in ("idle", "local"):
-            self.start_live()           # nothing to reload for the new radar: show its live data
+            self.start_live()
         s = get_site(sid)
         self._status_msg(f"Radar {sid} – {s.place}, {s.state}" + (" (loading live data…)" if self.data.mode == "live"
                                                                     else ""))
@@ -663,7 +641,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self._drop(ev, self._panel_under(ev))
 
     def _view_drag(self, kind, ev):
-        """Files dragged over the map itself (the map is its own native window)."""
         if kind in (QEvent.DragEnter, QEvent.DragMove):
             if ev.mimeData().hasUrls():
                 self._drag_hover(ev, self.view.panel_at(ev.position()))
@@ -711,7 +688,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self._status_msg(f"Theme “{t['name']}” added and applied (View → Theme to switch back)")
 
     def apply_color_table(self, path, pid=None):
-        """Use a .pal for product *pid* (None = every product it was made for). Returns True if applied."""
         name = os.path.basename(path)
         try:
             ct = colortable.load_pal(path)
@@ -788,7 +764,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
             self.frame_index = n - 1 if (self.follow_latest or self._shown_frame is None) else \
                 max(0, min(self.frame_index, n - 1))
         else:
-            # keep showing the same volume while others are still arriving
             self.frame_index = frames.index(self._shown_frame)
         self.frame_slider.blockSignals(True)
         self.frame_slider.setRange(0, max(0, n - 1))
@@ -798,7 +773,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         if cur is not self._shown_frame:
             self._show_frame()
         elif cur is not None and not cur.has_level2():
-            self._show_frame()          # Level III only so far: its Level II panels show the newest volume there is
+            self._show_frame()
         else:
             self._update_time_label()
         self._prefetch_soon()
@@ -808,17 +783,17 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
             self._prefetch_timer.start()
 
     def _frame_updated(self, frame):
-        self.engine.forget_frames(list(self.data.frames))     # the volume's earlier revision isn't shown again
+        self.engine.forget_frames(list(self.data.frames))
         if frame is self.current_frame() and not self._update_timer.isActive():
             self._update_timer.start()
         if not frame.live:
-            self._prefetch_soon()                   # (e.g. its Level III product came in: make that image too)
+            self._prefetch_soon()
 
     def _loading_changed(self, busy):
         if not busy:
             self._prefetch()
             from ..data.level2 import release_memory
-            QTimer.singleShot(3000, release_memory)        # parsing a loop's worth of volumes frees a lot
+            QTimer.singleShot(3000, release_memory)
 
     def _update_time_label(self):
         frame = self.current_frame()
@@ -894,8 +869,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         if frame is None:
             return 0
         if frame.has_level2():
-            # the elevations once known (they outlive the decoded volume: a long loop plays from its images
-            # without decoding its volumes again), else from the volume
             meta = self.engine.tilt_meta(frame)
             els = [el for el, _lab in meta] if meta is not None else [t.elevation for t in self.engine.tilts(frame)]
             if els:
@@ -903,9 +876,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         return int(np.argmin(np.abs(np.array(L3_TILT_ELEVS) - self.tilt_elev)))
 
     def _l3_tilt_index(self, frame, pd) -> int:
-        """Which Level III slice (see catalog.L3_SLICES) a tilted Level III panel shows on [frame]: of that
-        product's slices the frame has, the one whose own elevation is nearest the chosen tilt (its header
-        says which); before any has come in, the slice whose usual elevation is nearest."""
         best = None
         for k in pd.l3_slices():
             prod = ProductEngine.l3_product(frame, pd, k)
@@ -926,7 +896,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         return self._tilt_index(frame)
 
     def set_tilt_elev(self, elev):
-        """Show the tilt nearest elev (degrees); 0 = the lowest."""
         els = self._tilt_elevs(self.current_frame()) or [0.5]
         self.tilt_elev = min(els, key=lambda e: abs(e - elev))
         self._show_frame()
@@ -947,9 +916,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self._prefetch()
 
     def _tilt_list(self, frame):
-        """[(elevation, label)] to choose from on [frame]. A live volume still being scanned has only its
-        lower tilts so far: its list is the newest finished volume's (the radar scans those again), so any
-        tilt can be chosen at any time (until the volume gets there, panels show it from the volume before)."""
         if frame is None:
             return []
         if not frame.has_level2():
@@ -970,7 +936,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         return [el for el, _lab in self._tilt_list(frame)]
 
     def _tilt_reached(self, frame) -> bool:
-        """Whether a live volume still being scanned has reached the chosen tilt (finished volumes: always)."""
         if frame is None or not frame.live or not frame.has_level2():
             return True
         meta = self.engine.tilt_meta(frame)
@@ -995,7 +960,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
                 self.tilt_combo.blockSignals(True)
                 self.tilt_combo.setCurrentIndex(i)
                 self.tilt_combo.blockSignals(False)
-            return                                   # (unchanged: don't rebuild it on every live update)
+            return
         self.tilt_combo.blockSignals(True)
         self.tilt_combo.clear()
         self.tilt_combo.addItems(labels)
@@ -1036,14 +1001,13 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self._prefetch()
 
     def _update_l3_needs(self):
-        # (runs whenever a frame is shown: the chosen tilt, the radar or its scan pattern may have changed)
         codes = set()
         for p in self.view.panels:
             pd = catalog.get(p.product)
             if pd.kind == "l3":
                 codes.update(pd.l3_candidates(0)[:1])
             elif pd.kind == "l3tilt":
-                for k in {pd.l3_slice_for(self.tilt_elev), 0}:     # the lowest too (most used, never missing)
+                for k in {pd.l3_slice_for(self.tilt_elev), 0}:
                     codes.update(pd.l3_candidates(k)[:1])
         ov = self.settings["overlays"]
         for key, (code, _label) in catalog.L3_OVERLAYS.items():
@@ -1066,10 +1030,9 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
             self.placefiles.frame_time = frame.time
             self.warnings.frame_time = frame.time
             if self.data.mode in ("archive", "local"):
-                self.warnings.set_archive_time(frame.time)       # (first: the mode decides the span fetched)
+                self.warnings.set_archive_time(frame.time)
             frames = self.data.frames
             if frames:
-                # the warnings of the loop's whole span: each scan then shows those of its own time
                 self.warnings.set_span(frames[0].time, frames[-1].time, frames[-1].time)
             n = len(self.data.frames)
             live = " LIVE" if frame.live else ""
@@ -1099,7 +1062,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         rule = trail_mod.rule_for(pid) if self.settings["trail_mode"] else None
         window = ()
         if rule is not None and frame in frames:
-            window = tuple(frames[:frames.index(frame) + 1])      # Σ: every loaded frame up to this one
+            window = tuple(frames[:frames.index(frame) + 1])
         req = (frame.uid, frame.revision, pid, round(self.tilt_elev, 2), self.engine._sig(pid), id(p.palette),
                tuple((f.uid, f.revision) for f in window))
         if self._panel_req.get(p.index) == req and p.image is not None:
@@ -1113,8 +1076,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
             img = engine.image(frame, pid, ti)
             src_frame = frame
             if img is None and pd.kind in ("l3", "l3tilt") and frame in frames:
-                # this volume's product hasn't come in yet (they follow each scan by a few minutes): show the
-                # newest earlier one, marked "(earlier volume)", rather than an empty panel
                 idx = frames.index(frame)
                 for prev in reversed(frames[:idx]):
                     if (frame.time - prev.time).total_seconds() > 20 * 60:
@@ -1127,8 +1088,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
                             break
             if pd.tilted and pd.kind != "l3tilt" and frame.live and frame.has_level2() and \
                     (img is None or not self._tilt_reached(frame)):
-                # the volume being scanned hasn't reached this tilt (or this moment) yet: show the previous
-                # volume's, rather than an empty panel or a different tilt
                 idx = frames.index(frame) if frame in frames else -1
                 prev = next((f for f in reversed(frames[:idx]) if f.has_level2()), None) if idx > 0 else None
                 if prev is not None:
@@ -1136,8 +1095,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
                     if pimg is not None or img is None:
                         img, src_frame = pimg, prev
             elif img is None and pd.kind not in ("l3", "l3tilt") and not frame.has_level2() and frame in frames:
-                # a Level III product came in before its volume (a radar just chosen, its live volume still on
-                # the way): show the newest volume there is until it arrives
                 idx = frames.index(frame)
                 prev = next((f for f in reversed(frames[:idx]) if f.has_level2()), None)
                 if prev is not None and (frame.time - prev.time).total_seconds() <= 20 * 60:
@@ -1145,8 +1102,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
                     src_frame = prev
             if img is not None and src_frame is frame and frame.live and pd.tilted and pd.kind != "l3tilt" \
                     and image_coverage(img) < FULL_SWEEP:
-                # the sweep is still coming in: draw it over the same tilt of the volume before, so the picture
-                # fills in like the beam going round instead of growing out of an empty panel
                 idx = frames.index(frame) if frame in frames else -1
                 prev = next((f for f in reversed(frames[:idx]) if f.has_level2()), None) if idx > 0 else None
                 if prev is not None:
@@ -1174,7 +1129,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
             sti = self._panel_ti(src_frame, pd) if src_frame is not frame else ti
             labels = []
             if src_frame.has_level2() and pd.tilted:
-                meta = engine.tilt_meta(src_frame)     # (never decodes a volume just for its tilt's name)
+                meta = engine.tilt_meta(src_frame)
                 labels = [lab for _el, lab in meta] if meta is not None else \
                     [t.label for t in engine.tilts(src_frame)]
             return {"req": req, "img": img, "frame": src_frame, "ti": ti,
@@ -1193,13 +1148,13 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         img = res["img"]
         if self._panel_req.get(idx) != res["req"]:
             if img is not None and img is not p.image:
-                img.extra.pop("_gpu", None)          # never shown: don't keep its texture copy in the cache
+                img.extra.pop("_gpu", None)
             return
         self._panel_done[idx] = res["req"]
         pd = catalog.get(p.product)
         old = p.image
         if old is not None and old is not img:
-            old.extra.pop("_gpu", None)              # replaced before it was drawn (fast loop): same
+            old.extra.pop("_gpu", None)
         p.image = img
         frame = res["frame"]
         site = frame.site if frame else self.data.site_id
@@ -1214,7 +1169,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
                     (ref.time - img.time).total_seconds() > 150:
                 tags += "  (earlier volume)"          # this volume's own product hasn't come in yet
             if img.extra.get("filled"):
-                tags += "  (scanning)"                # new radials over the volume before
+                tags += "  (scanning)"
             if frame is not None and frame.gaps and not frame.live and self.data.mode == "archive":
                 tags += "  (first tilts – the rest of this volume is still downloading)"
             if img.extra.get("dealiased") and p.product in ("VEL", "L3G", "L3S"):
@@ -1240,7 +1195,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self.stateChanged.emit()
 
     def _frame_ready(self, frame):
-        """Every panel's image for [frame] is made (or known not to exist): the loop can show it at once."""
         for p in self.view.panels:
             pd = catalog.get(p.product)
             ti = 0
@@ -1258,9 +1212,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         return True
 
     def _prefetch(self):
-        """Makes every panel's image for the other frames of the loop in the background (newest first), so the
-        loop plays without waiting. While volumes are still downloading only the ones already decoded are done
-        (they are decoded as they arrive; frameDecoded brings this back for the next)."""
         frames = list(self.data.frames)
         cur = self.current_frame()
         pids = [p.product for p in self.view.panels]
@@ -1274,7 +1225,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
 
         def work():
             from ..data.level2 import DecodeCancelled, decode_priority
-            with decode_priority(5, cancelled=superseded):     # behind what's on screen, before read-ahead
+            with decode_priority(5, cancelled=superseded):
                 for f in reversed(frames):
                     if f is cur:
                         continue
@@ -1283,7 +1234,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
                     if self.data.frames and f not in self.data.frames:
                         return
                     if loading and f.has_level2() and f.level2_if_ready() is None:
-                        continue                # not decoded yet: comes back when it is
+                        continue
                     for pid in pids:
                         pd = catalog.get(pid)
                         try:
@@ -1297,7 +1248,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
 
     # ================================================================== panel menu
     def _panel_menu(self, idx, gpos):
-        """Right-click on a panel: its product and colour table, then things to do at that spot."""
         if self.view_mode == "models":
             self._model_panel_menu(idx, gpos)
             return
@@ -1465,7 +1415,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
                              (self.sat_enhance_act, "satellite_enhance"), (self.warn_loc_act, "warn_at_location")):
                 if key in changed:
                     s[key] = before[key]
-                    act.setChecked(not before[key])            # runs the usual toggle (saves, redraws)
+                    act.setChecked(not before[key])
             if "satellite_channel" in changed:
                 self.set_satellite_channel(s["satellite_channel"])
             if "lightning_minutes" in changed:
@@ -1508,7 +1458,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
     # ================================================================== toggles
     # ================================================================== misc
     def _update_data_age(self):
-        """Status bar badge: how fresh the data on screen is."""
         from datetime import datetime, timezone
         mode = self.data.mode
         frames = self.data.frames
@@ -1568,7 +1517,6 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         s.save()
 
     def prepare_restart(self):
-        """Save everything and stop background work before the app re-executes itself."""
         try:
             self._save_state()
             self.data.stop_live()
@@ -1578,7 +1526,7 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
             print("restart cleanup:", exc)
 
     def closeEvent(self, ev):
-        if self._update_blocks_close():          # install.sh still running: the user chose to stay
+        if self._update_blocks_close():
             ev.ignore()
             return
         self._save_state()
@@ -1592,5 +1540,4 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
 
 
 def apply_dark_theme(app: QApplication):
-    """Default theme before the main window exists (kept for older launch scripts)."""
     themes.apply_ui(app, themes.find(None))

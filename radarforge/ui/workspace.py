@@ -1,18 +1,3 @@
-"""Workspace: the map plus movable, snapping tool panels.
-
-Qt's own dock widgets need pixel-precise aiming and pop out floating windows at
-the slightest drag, which feels wonky. This is a small docking system of our own:
-
-* The window is a tree of splitters. Leaves are the map ("center") and panel
-  stacks (tabs on top, one panel shown at a time).
-* Drag a tab (or the empty part of a tab bar to move the whole group). While
-  dragging, every panel shows big drop zones: its top / bottom / left / right
-  quarter splits it, the middle stacks as a tab. The map's outer quarter docks
-  next to the map, and the window's outer edge docks along that whole edge.
-  A blue preview shows exactly where the panel will land.
-* Drop anywhere else (the middle of the map, or outside the window) to float it.
-* Layout (including sizes and floating windows) is saved as plain JSON.
-"""
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
@@ -21,10 +6,10 @@ from PySide6.QtWidgets import (QApplication, QMenu, QSizePolicy, QSplitter, QSta
                                QWidget)
 
 HEADER_H = 32
-GRIP_W = 10           # dotted handle at the left of a tab bar: drags the whole group
+GRIP_W = 10
 EDGE_PX = 22          # window-edge drop strip
-ZONE = 0.30           # outer fraction of a panel that splits instead of tabbing
-MAP_ZONE = 0.24       # outer fraction of the map that docks next to it
+ZONE = 0.30
+MAP_ZONE = 0.24
 
 
 def _pal():
@@ -36,7 +21,6 @@ def _accent():
 
 
 # --------------------------------------------------------------------------- #
-# splitter + center host
 # --------------------------------------------------------------------------- #
 class Split(QSplitter):
     def __init__(self, orientation, parent=None):
@@ -57,7 +41,6 @@ class CenterHost(QWidget):
 
 
 # --------------------------------------------------------------------------- #
-# panel stack (tab header + stacked panels)
 # --------------------------------------------------------------------------- #
 class StackHeader(QWidget):
     """Tab strip we draw ourselves so that dragging works the same everywhere."""
@@ -76,7 +59,6 @@ class StackHeader(QWidget):
         self.setToolTip("Drag a tab to move that panel, or drag the empty bar to move the whole group.\n"
                         "Double-click a tab to float it. Middle-click closes it.")
 
-    # geometry ---------------------------------------------------------------
     def _buttons(self):
         h = HEADER_H
         r = self.rect()
@@ -93,7 +75,6 @@ class StackHeader(QWidget):
         want = [fm.horizontalAdvance(self.stack.ws.title(k)) + 18 for k in keys]
         total = sum(want)
         if total > avail:
-            # the panel you're looking at keeps its whole name; the others share what's left
             cur = self.stack.current()
             ia = keys.index(cur) if cur in keys else -1
             rest = total - (want[ia] if ia >= 0 else 0)
@@ -128,7 +109,6 @@ class StackHeader(QWidget):
         f.setWeight(QFont.DemiBold if active else QFont.Normal)
         return f
 
-    # painting -----------------------------------------------------------------
     def paintEvent(self, _ev):
         pal = _pal()
         p = QPainter(self)
@@ -200,7 +180,6 @@ class StackHeader(QWidget):
                     p.drawLine(QPointF(c.x() + 5, c.y() - 5), QPointF(c.x() + 5, c.y() + 2))
         p.end()
 
-    # mouse ----------------------------------------------------------------------
     def _set_hover(self, pos):
         b = self.btn_at(pos) if pos is not None else None
         t = self.tab_at(pos) if pos is not None and b is None else None
@@ -331,13 +310,11 @@ class PanelStack(QWidget):
         self.header.update()
 
     def take(self, key):
-        """Remove a panel from this stack (the widget stays alive)."""
         if key not in self.keys:
             return
         w = self.ws.widget(key)
         self.keys.remove(key)
         self.body.removeWidget(w)
-        # park it on the workspace (same window) so OpenGL panels keep their context
         w.hide()
         w.setParent(self.ws)
         self.header.update()
@@ -376,13 +353,12 @@ class FloatWindow(QWidget):
 
 
 # --------------------------------------------------------------------------- #
-# drop-zone overlay
 # --------------------------------------------------------------------------- #
 class Zone:
     __slots__ = ("kind", "where", "target", "rect", "preview", "label")
 
     def __init__(self, kind, where=None, target=None, rect=QRect(), preview=QRect(), label=""):
-        self.kind, self.where, self.target = kind, where, target      # kind: stack | center | edge | float
+        self.kind, self.where, self.target = kind, where, target
         self.rect, self.preview, self.label = rect, preview, label
 
 
@@ -403,7 +379,6 @@ class SnapOverlay(QWidget):
         p.end()
 
     def render_region(self, rect):
-        """The overlay as an image cropped to rect (for native windows it can't draw over)."""
         dpr = self.devicePixelRatioF()
         img = QImage(max(1, int(rect.width() * dpr)), max(1, int(rect.height() * dpr)),
                      QImage.Format_ARGB32_Premultiplied)
@@ -511,7 +486,6 @@ class _EscFilter(QObject):
         self.ws = ws
 
     def eventFilter(self, obj, ev):
-        # ShortcutOverride too: otherwise the window's own Esc shortcut swallows the key
         if ev.type() in (QEvent.ShortcutOverride, QEvent.KeyPress) and ev.key() == Qt.Key_Escape:
             if ev.type() == QEvent.KeyPress:
                 self.ws.drag_cancel()
@@ -521,7 +495,6 @@ class _EscFilter(QObject):
 
 
 # --------------------------------------------------------------------------- #
-# workspace
 # --------------------------------------------------------------------------- #
 class Workspace(QWidget):
     panelOpened = Signal(str)
@@ -532,14 +505,14 @@ class Workspace(QWidget):
     def __init__(self, center: QWidget, parent=None):
         super().__init__(parent)
         self.center = CenterHost(center)
-        self._panels: dict = {}          # key -> dict(title, widget, group, action)
+        self._panels: dict = {}
         self.floats: list = []
         self.closed: set = set()
         self.side_hidden = False
         self.locked = False
         self._saved_sizes: dict = {}
         self._drag = None
-        self.center_overlay = None        # callable(QImage | None): lets a native map draw the drop zones
+        self.center_overlay = None
         self._esc = _EscFilter(self)
         self._lay = QVBoxLayout(self)
         self._lay.setContentsMargins(0, 0, 0, 0)
@@ -551,18 +524,16 @@ class Workspace(QWidget):
 
     # ---------------------------------------------------------------- registry
     def register(self, key, title, widget, group="side", prefer=None):
-        """[prefer]: (where, share) beside the map the first time it opens, e.g. ("right", 0.45)."""
         act = QAction(title, self, checkable=True)
         act.triggered.connect(lambda on, k=key: self.show_panel(k) if on else self.close_panel(k))
         if widget.parentWidget() is None:
-            widget.setParent(self)          # keep every panel inside this window, even while closed
+            widget.setParent(self)
         widget.hide()
         self._panels[key] = {"title": title, "widget": widget, "group": group, "action": act, "prefer": prefer}
         widget.windowTitleChanged.connect(lambda t, k=key: self._title_changed(k, t))
         self.closed.add(key)
 
     def register_external(self, key, title, widget, group="drawer"):
-        """A panel that lives elsewhere (the drawer) until it's taken out: not moved, not hidden now."""
         act = QAction(title, self, checkable=True)
         act.triggered.connect(lambda on, k=key: self.show_panel(k) if on else self.close_panel(k))
         self._panels[key] = {"title": title, "widget": widget, "group": group, "action": act, "prefer": None}
@@ -605,7 +576,6 @@ class Workspace(QWidget):
                                     any(self._holds_center(w.widget(i)) for i in range(w.count())))
 
     def _apply_stretch(self):
-        """When the window is resized the map takes the change; panel columns keep the size they were given."""
         for w in self._walk():
             if isinstance(w, QSplitter):
                 has = [self._holds_center(w.widget(i)) for i in range(w.count())]
@@ -704,7 +674,7 @@ class Workspace(QWidget):
         span = psizes[idx]
         kids = [child.widget(i) for i in range(child.count())]
         new_sizes = psizes[:idx] + [max(40, int(span * s / total)) for s in csizes] + psizes[idx + 1:]
-        for j, k in enumerate(kids):          # move the children first (never via a parentless widget)
+        for j, k in enumerate(kids):
             parent.insertWidget(idx + j, k)
         child.setParent(None)
         child.deleteLater()
@@ -718,7 +688,6 @@ class Workspace(QWidget):
             self._collapse(parent)
 
     def _take_key(self, key):
-        """Remove a panel from wherever it is (widget stays alive)."""
         st = self.stack_of(key)
         if st is None:
             return
@@ -737,8 +706,6 @@ class Workspace(QWidget):
             st.window().setWindowTitle(self.title(st.current()))
 
     def _insert(self, keys, zone, share=None):
-        """Place panels (already taken out of the layout) according to a drop zone. [share]: the new panel's
-        part of the space it splits (instead of the usual 30 %)."""
         if zone.kind == "stack" and zone.where == "center":
             for k in keys:
                 zone.target.add(k)
@@ -794,7 +761,7 @@ class Workspace(QWidget):
             ext = target.width() if horiz else target.height()
             split = Split(orient, self)
             parent.insertWidget(idx, split)
-            split.addWidget(target)           # direct move: the map's OpenGL context survives
+            split.addWidget(target)
             share = int(ext * part)
             if before:
                 split.insertWidget(0, new)
@@ -830,13 +797,11 @@ class Workspace(QWidget):
         self.layoutChanged.emit()
 
     def _home_of(self, key):
-        """Remember where a panel is, so closing/floating and re-opening puts it back there."""
         st = self.stack_of(key)
         if st is None:
             return {}
         home = {"near": [k for k in st.keys if k != key], "floating": st.floating}
         if not st.floating:
-            # how big it was and which side of the map it sat on (big panels go back to that size)
             home["size"] = (st.width(), st.height())
             try:
                 c = self.center.geometry()
@@ -854,7 +819,6 @@ class Workspace(QWidget):
             i = parent.indexOf(st)
             horiz = parent.orientation() == Qt.Horizontal
             if parent is self.root and (i == 0 or i == parent.count() - 1):
-                # docked along a window edge: reopen along the same edge
                 home["edge"] = ("left" if horiz else "top") if i == 0 else ("right" if horiz else "bottom")
             for j, where in ((i + 1, "left" if horiz else "top"), (i - 1, "right" if horiz else "bottom")):
                 if 0 <= j < parent.count():
@@ -932,7 +896,6 @@ class Workspace(QWidget):
         self.layoutChanged.emit()
 
     def dock_panel(self, key):
-        """Put a floating panel back into the window (where it was before it floated)."""
         self._take_key(key)
         self._panels[key]["home"] = self._panels[key].pop("dock_home", {})
         st = self._place_home(key)
@@ -961,8 +924,6 @@ class Workspace(QWidget):
                 return st
         prefer = self._panels[key].get("prefer")
         if prefer and home and not home.get("edge"):
-            # a big panel (3-D) that had a place of its own: beside the map again at about its old size, not
-            # squeezed into half of whatever panel it was next to
             side = home.get("map_side") or prefer[0]
             horiz = side in ("left", "right")
             size = home.get("size")
@@ -1022,7 +983,6 @@ class Workspace(QWidget):
 
     def toggle_side(self):
         if not self.side_hidden and not any(s.side_only() for s in self.stacks(docked_only=True)):
-            # nothing docked on the side: open the side panels
             for k in self._panels:
                 if self.group(k) == "side" and not self.is_open(k):
                     self.show_panel(k, focus=False)
@@ -1047,7 +1007,7 @@ class Workspace(QWidget):
             if not st.isVisible():
                 continue
             if st is source and set(st.keys) <= set(keys):
-                continue          # dropping a whole group onto itself does nothing
+                continue
             out.append((QRect(st.mapTo(self, QPoint(0, 0)), st.size()), False))
         out.append((QRect(self.center.mapTo(self, QPoint(0, 0)), self.center.size()), True))
         return out
@@ -1270,7 +1230,6 @@ class Workspace(QWidget):
                     if fl.get("cur") in keys:
                         fw.stack.set_current(fl["cur"])
             self.closed = {k for k in self._panels if k not in used}
-            # panels added in a newer version that the saved layout doesn't know about
             for k in self._panels:
                 if k not in used and k not in state.get("closed", []) and self.group(k) == "side":
                     self.closed.discard(k)
@@ -1290,8 +1249,6 @@ class Workspace(QWidget):
             return False
 
     def widen_side_column(self, want=None):
-        """Give a docked side column at the window's right or left edge about the default width, if it's
-        narrower (the panels need more room since 1.25). The arrangement itself is left alone."""
         root = self.root
         if not isinstance(root, QSplitter) or root.orientation() != Qt.Horizontal or root.count() < 2:
             return
@@ -1314,7 +1271,6 @@ class Workspace(QWidget):
             return
 
     def apply_default(self, total_w=1500, total_h=900):
-        # what a new user needs first; Placefiles opens when used (Layers → Placefiles…, or the Panels menu)
         later = {"placefiles", "inspector"}
         side = [k for k in self._panels if self.group(k) == "side" and k not in later]
         groups = [["quick", "severe", "winter", "tropical"], ["products", "models", "warnings", "cells"]]
@@ -1323,7 +1279,7 @@ class Workspace(QWidget):
         if extra:
             groups[-1] += extra
         groups = [g for g in groups if g]
-        if not groups:                                 # (the side panels are in the drawer: just the map)
+        if not groups:
             state = {"v": 1, "tree": {"t": "center"}, "floating": [], "closed": list(self._panels)}
             for k in self._panels:
                 self._panels[k].pop("home", None)

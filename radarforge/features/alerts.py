@@ -1,5 +1,3 @@
-"""Saved locations with alert rules: warnings / watches covering the place, storm reports and lightning
-nearby. evaluate() is pure (testable); Notifier plays a sound and shows a desktop notification."""
 from __future__ import annotations
 
 import copy
@@ -16,8 +14,6 @@ from . import feeds
 
 
 def _canon(key: str) -> str:
-    """One name per warning whatever the source (NWS 'KOUN.TO.W.0042' / Iowa State 'OUN.TO.W.42'), so a warning
-    first seen in one feed doesn't alert again when the other lists it."""
     try:
         office, ph, sig, etn = str(key).split("@")[0].split(".")[:4]
         return f"{'' if sig == 'A' else office[-3:].upper()}.{ph}.{sig}.{int(etn)}"
@@ -44,7 +40,6 @@ def new_location(name, lat, lon, mine=False, **rules) -> dict:
 
 
 def normalise(loc: dict) -> dict:
-    """Fill in rules missing from an older settings file."""
     out = copy.deepcopy(DEFAULT_RULES)
     out.update({k: copy.deepcopy(v) for k, v in loc.items() if k != "warn"})
     out["warn"].update(loc.get("warn") or {})
@@ -54,7 +49,6 @@ def normalise(loc: dict) -> dict:
 
 
 def migrate(settings) -> bool:
-    """1.9.0: the single "my location" alert becomes the first saved location. Returns True if changed."""
     locs = settings["saved_locations"]
     if locs is None:
         locs = []
@@ -103,12 +97,6 @@ def _inside(rings, lat, lon):
 
 
 def evaluate(locs, my_ll, alerts, reports, flashes_near, now, notified, group_of, report_on=None) -> list:
-    """New alert events. `notified` maps event key -> [priority, expiry epoch s] and is updated in place.
-
-    alerts: warning objects (event, rings, key, action, expires, style[3] = priority, variant_label, hover)
-    reports: dicts (kind, lat, lon, time, hover); flashes_near(lat, lon, miles, minutes) -> (n, dist, newest)
-    group_of: event name -> TOR / SVR / FFW / OTH / WAT
-    """
     events = []
     t_now = now.timestamp()
     for loc in locs:
@@ -216,7 +204,6 @@ def synth(name: str, rate=22050) -> np.ndarray:
 
 
 def sound_file(name: str):
-    """A WAV of the named alert sound in the cache folder (written once)."""
     if name not in SOUNDS or name == "none":
         return None
     path = CACHE_DIR / "sounds" / f"alert_{name}.wav"

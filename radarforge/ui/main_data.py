@@ -1,5 +1,3 @@
-"""Weather data layers (satellite, lightning, MRMS, surface obs), storm flags, storm following,
-model soundings and learn mode."""
 from __future__ import annotations
 
 import math
@@ -26,13 +24,11 @@ LIVE_ONLY = ("satellite", "surface_obs", "chasers", "spc_outlook", "spc_mcd")
 
 class _DataRelay(QObject):
     flags = Signal(object)        # (generation, flags)
-    follow = Signal(object)       # (generation, frame time, x, y | None)
+    follow = Signal(object)
     strengths = Signal(object)    # (key, {storm id: dBZ})
 
 
 class DataLayersMixin:
-    """Part of MainWindow: weather data layers, storm flags and following, soundings, learn mode."""
-
     # ---------------------------------------------------------------- set-up
     def _init_data_layers(self):
         s = self.settings
@@ -72,7 +68,6 @@ class DataLayersMixin:
                                      self.tropical, self.warnings, self.my_location, self.obs, self.lightning, self.spc,
                                      self.freezing, self.snowfall, self.mrms, self.ltg_density]
         self.view.mapClicked.connect(self._map_clicked)
-        # the pen's drawings, colour and width, kept between sessions
         self.view.pen_strokes = [st for st in (self.settings["pen_strokes"] or []) if isinstance(st, dict) and st.get("p")]
         self.view.pen_color = self.settings["pen_color"]
         self.view.pen_width = float(self.settings["pen_width"])
@@ -92,7 +87,6 @@ class DataLayersMixin:
         self._alert_timer.start(60_000)
 
     def _layer_time(self):
-        """Time the archive-capable layers should show: None (= now) with live data, else the frame's."""
         if self.data.mode == "live":
             return None
         f = self.current_frame()
@@ -114,7 +108,6 @@ class DataLayersMixin:
         self._follow_frame(frame)
 
     def _data_overlay_toggled(self, key, on):
-        """Extra work when one of the 1.9 layers is switched (called by _toggle_overlay)."""
         if key == "storm_flags":
             self.storm_flags.flags = []
             if on:
@@ -204,7 +197,6 @@ class DataLayersMixin:
 
     def set_spc_product(self, product):
         if product not in feeds.products_for_day(self.spc.day()):
-            # e.g. tornado asked for while day 3 is shown: go to day 1, which has it
             self.set_spc_day(1)
         self.spc.set_product(product)
         if not self.settings["overlays"].get("spc_outlook"):
@@ -226,7 +218,6 @@ class DataLayersMixin:
         self._resync_chips()
 
     def _resync_chips(self):
-        """The Layers / Severe / Winter chips follow actions changed with their signals blocked."""
         for name in ("quick_panel", "severe_panel", "winter_panel"):
             page = getattr(self, name, None)
             if page is not None and hasattr(page, "resync"):
@@ -390,7 +381,7 @@ class DataLayersMixin:
         if fo is None or gen != self._follow_gen:
             return
         x, y = pos if pos is not None else (px, py)
-        if pos is not None and math.hypot(x - px, y - py) > 15:      # jumped to another storm: trust the motion
+        if pos is not None and math.hypot(x - px, y - py) > 15:
             x, y = px, py
         mins = (t - fo["t"]).total_seconds() / 60.0
         if pos is not None and 2.0 <= abs(mins) <= 20.0:
@@ -406,8 +397,6 @@ class DataLayersMixin:
     # ---------------------------------------------------------------- cameras
     # ---------------------------------------------------------------- storm tracks (NST)
     def _storm_strengths(self, frame, prod):
-        """{storm id: strongest reflectivity within 4 km (dBZ)} for the NST cells of a frame, worked out once in
-        the background (None meanwhile). Without Level II to look at, {"*": …}: every moving cell gets a cone."""
         if frame is None:
             return None
         if not frame.has_level2():
@@ -477,12 +466,8 @@ class DataLayersMixin:
             self.show_info(items, QCursor.pos())
 
     def info_items_at(self, x, y, inside=False) -> list:
-        """What a click at (x, y) km landed on, most important first: a storm report or chaser, then the
-        warnings, SPC discussions and watches whose outline is under it (or [inside]: that it is inside, for
-        the right-click menu). Once something is hit, the shapes it sits inside are listed after it, and the
-        SPC outlook there last."""
         tol = 8.0 / self.view.scale
-        edge_tol = tol * 1.5                  # outlines: the same reach as their hover box
+        edge_tol = tol * 1.5
         first = []
         r = self.warnings.report_at(x, y, tol)
         if r is not None:
@@ -521,7 +506,6 @@ class DataLayersMixin:
         return items
 
     def _clickable_at(self, x, y, tol) -> bool:
-        """Whether a click at (x, y) km opens something (the map shows a pointing hand there)."""
         if getattr(self, "view_mode", "radar") == "models":
             return False
         if self.tropical.storm_at(x, y, tol) is not None:
@@ -537,7 +521,6 @@ class DataLayersMixin:
                     self.spc.outlook_line_at(x, y, tol) is not None)
 
     def show_info(self, items, near=None, start=0):
-        """The details panel for [items] (see info_items_at)."""
         from .info_panel import InfoPanel
         if getattr(self, "_info_panel", None) is None:
             self._info_panel = InfoPanel(self)
@@ -555,7 +538,6 @@ class DataLayersMixin:
 
     # ---------------------------------------------------------------- windows
     def open_sounding(self, lat=None, lon=None, model="RAP", valid=None):
-        """A model sounding; [valid]: the forecast time to open at (the Models view's hour)."""
         from .sounding_dialog import SoundingDialog
         if lat is None:
             lat, lon = self.view.world_to_latlon(self.view.cx, self.view.cy)

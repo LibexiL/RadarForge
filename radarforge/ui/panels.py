@@ -1,4 +1,3 @@
-"""Side-panel widgets (they live in the movable panels of ui/workspace.py)."""
 from __future__ import annotations
 
 import math
@@ -72,7 +71,6 @@ def _zoom_to(main, xs, ys, pad=1.5):
 
 
 # --------------------------------------------------------------------------- #
-# Products / tilts / radar info
 # --------------------------------------------------------------------------- #
 class ProductsPanel(QWidget):
     def __init__(self, main):
@@ -246,7 +244,6 @@ class ProductsPanel(QWidget):
 
 
 # --------------------------------------------------------------------------- #
-# Warnings + storm reports
 # --------------------------------------------------------------------------- #
 def _left(t_end, now):
     if t_end is None:
@@ -279,13 +276,9 @@ class WarningsPanel(QWidget):
             cb.toggled.connect(lambda on, k=key: self._filter_changed(k, on))
             self.filters[key] = cb
             frow.addWidget(cb, i // 4, i % 4)
-        # (the switches you click are in the main toolbar, top right; these hold the state, out of sight)
         self._filter_box = QWidget(w)
         self._filter_box.setLayout(frow)
         self._filter_box.hide()
-        # the master switches: warnings / watches on the map, and the pop-up for my location; then "only in view",
-        # the count and Refresh. Docked wide (along the bottom) they sit in the tab row beside Warnings / Reports;
-        # narrow (at the side) in two rows above the list.
         self._wl = wl
         self.bar = QWidget()
         self._bar_grid = QGridLayout(self.bar)
@@ -404,7 +397,6 @@ class WarningsPanel(QWidget):
         view = self.main.view
         return self.main.warnings._xy(a, view.lat0, view.lon0)
 
-    # the buttons are the same switches the map uses (Watches = Map -> Watches)
     def _filter_on(self, key):
         s = self.main.settings
         if key == "WAT":
@@ -424,7 +416,7 @@ class WarningsPanel(QWidget):
             if on:
                 m.warnings.refresh(force=True)
         elif hasattr(m, "set_warning_type"):
-            m.set_warning_type(key, on)                 # keeps the menus and the Severe / Winter panels in step
+            m.set_warning_type(key, on)
             return
         else:
             types = dict(s["warning_types"] or {})
@@ -435,17 +427,15 @@ class WarningsPanel(QWidget):
         self.refresh()
 
     def sync_filters(self):
-        """Match the buttons to the settings (after the Map menu changed them)."""
         for key, cb in self.filters.items():
             cb.blockSignals(True)
             cb.setChecked(self._filter_on(key))
             cb.blockSignals(False)
         self.refresh()
 
-    WIDE = 900          # px: from this width the switches go up into the tab row
+    WIDE = 900
 
     def _arrange(self, wide, force=False):
-        """Place the switches for the panel's shape: in the tab row when wide, two rows above the list when not."""
         if wide is None or (wide == self._wide and not force):
             return
         changed = wide != self._wide
@@ -484,7 +474,6 @@ class WarningsPanel(QWidget):
                     self.tabs.setCornerWidget(None, Qt.TopRightCorner)
                 self._wl.insertWidget(0, self.bar)
                 self._wl.setContentsMargins(M.PAD, 10, M.PAD, M.PAD)
-        # in the tab row the switches belong to the Warnings tab only
         self.bar.setVisible(not wide or self.tabs.currentIndex() == 0)
 
     def resizeEvent(self, ev):
@@ -536,7 +525,6 @@ class WarningsPanel(QWidget):
         self._refresh_reports()
 
     def sync_report_options(self):
-        """Match the reports tab's controls to the settings (after the Map menu changed them)."""
         s = self.main.settings
         i = self.rhours.findData(int(s["report_hours"] or 3))
         if i >= 0:
@@ -582,7 +570,6 @@ class WarningsPanel(QWidget):
             return
         m = self.main
         if m.settings["go_to_nearest_radar"]:
-            # switch to the radar nearest the warning first (Settings -> Warnings)
             lat, lon = a.centroid()
             near = nearest_site(lat, lon)
             if near is not None and near.id != m.data.site_id:
@@ -616,7 +603,6 @@ class WarningsPanel(QWidget):
 
 
 # --------------------------------------------------------------------------- #
-# Storm cells (Level III SCIT / HDA / MDA / TVS)
 # --------------------------------------------------------------------------- #
 CELL_CODES = ("NST", "NHI", "NMD", "NTV")
 
@@ -771,10 +757,8 @@ class CellsPanel(QWidget):
 
 
 # --------------------------------------------------------------------------- #
-# Layers & overlays (mirrors the View / Overlays menu actions)
 # --------------------------------------------------------------------------- #
 # --------------------------------------------------------------------------- #
-# Cursor inspector
 # --------------------------------------------------------------------------- #
 class InspectorPanel(QWidget):
     def __init__(self, main):

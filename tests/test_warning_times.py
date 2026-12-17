@@ -1,4 +1,3 @@
-"""Warnings at the scan's time, the new-warning flash and the classic default colours (no network)."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -56,7 +55,7 @@ def test_each_scan_shows_its_own_warnings(tmp_path):
     o.frame_time = T0 + timedelta(minutes=35)
     assert set(o.shown_alerts()) == {small, later}
     o.frame_time = T0 - timedelta(minutes=5)
-    assert o.shown_alerts() == []                                     # before any was issued
+    assert o.shown_alerts() == []
 
 
 def test_live_newest_scan_shows_what_is_in_force_now(tmp_path):
@@ -72,10 +71,10 @@ def test_live_newest_scan_shows_what_is_in_force_now(tmp_path):
     o._ver += 1
     o.latest_time = T0 + timedelta(minutes=48)
     o.frame_time = o.latest_time
-    assert set(o.shown_alerts()) == {still, now_tor}                  # newest scan: everything in force now
+    assert set(o.shown_alerts()) == {still, now_tor}
     o.frame_time = T0 + timedelta(minutes=20)
     shown = o.shown_alerts()
-    assert len(shown) == 1 and shown[0].key == "OUN.SV.W.7"           # earlier scan: no duplicate, no future one
+    assert len(shown) == 1 and shown[0].key == "OUN.SV.W.7"
 
 
 def test_new_and_upgraded_warnings_flash(tmp_path):
@@ -88,11 +87,11 @@ def test_new_and_upgraded_warnings_flash(tmp_path):
     svr = W.Alert("Severe Thunderstorm Warning", [RING], "x", now, now + timedelta(minutes=30), "", "", [], "b",
                   "SVR", "KOUN.SV.W.0002")
     o._note_new([tor, svr], first=False)
-    assert o.flashing(svr) is not None and o.flashing(tor) is None    # a new one does
+    assert o.flashing(svr) is not None and o.flashing(tor) is None
     torr = W.Alert("Tornado Warning", [RING], "x", now, now + timedelta(minutes=30), "", "", [], "a", "TORR",
                    "KOUN.TO.W.0001")
     o._note_new([torr, svr], first=False)
-    assert o.flashing(torr) is not None                               # upgraded to "observed": flashes again
+    assert o.flashing(torr) is not None
     o.settings["warning_flash_s"] = 0
     o._flash.clear()
     o._note_new([torr, svr, W.Alert("Tornado Warning", [RING], "x", now, now, "", "", [], "c", "TOR",
@@ -140,7 +139,6 @@ def test_fastest_source_wins_and_merges():
     assert up.variant == "TORR" and up.info.get("description") == "text"   # upgraded, NWS text kept
     again = W.merge_alerts(full, fast, iem, fast_newer=True)
     assert [a.hover for a in again] == [a.hover for a in out]              # (sources never edited)
-    # an older quick check doesn't hide what the newer full list has
     stale = W.merge_alerts(full, [], [], fast_newer=False)
     assert {W.event_key(a.key) for a in stale} == {W.event_key(a.key) for a in full}
 
@@ -151,8 +149,6 @@ def test_location_alert_once_across_feeds():
 
 
 def test_county_alerts_drawn_fast_and_merged():
-    """Neighbouring counties merge into one outline (the shared border goes); paths build from arrays; the
-    drawing of an alert fetched again with the same counties is kept."""
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
     a = np.array([(0, 0), (10, 0), (10, 10), (0, 10)], float)

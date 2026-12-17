@@ -1,4 +1,3 @@
-"""The details panel: what a click on the map lands on, and what the panel shows (no network)."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -14,7 +13,7 @@ def _alert(event, ring, variant=None, **kw):
     now = datetime.now(timezone.utc)
     a = W.Alert(event, [np.asarray(ring, float)], event.upper(), now - timedelta(minutes=5),
                 now + timedelta(minutes=30), "Norman OK", "Cleveland, OK", [], event, variant, **kw)
-    a.xy = [np.asarray(ring, float)]                 # already projected: km, as if painted
+    a.xy = [np.asarray(ring, float)]
     return a
 
 

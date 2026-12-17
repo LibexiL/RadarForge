@@ -1,13 +1,3 @@
-"""Build radarforge/assets/maps.npz from public-domain map sources.
-
-Sources (downloaded separately into a working folder):
-  * US Census 2010 500k county boundaries (gz_2010_us_050_00_500k.json)
-  * Natural Earth 10m: admin-1 lines, admin-0 land boundaries, coastline,
-    lakes, roads, populated places
-  * GeoNames cities (via the geonamescache and reverse_geocoder packages)
-
-Usage: python tools/build_maps.py <source_dir> <output.npz>
-"""
 import csv
 import json
 import os
@@ -16,7 +6,7 @@ import sys
 import numpy as np
 from shapely.geometry import LineString
 
-BBOX = (-172.0, 12.0, -50.0, 72.0)   # lon0, lat0, lon1, lat1 (North America + territories)
+BBOX = (-172.0, 12.0, -50.0, 72.0)
 
 
 def in_bbox(coords):
@@ -61,7 +51,6 @@ def load(path):
 def main(src, out):
     arrays = {}
 
-    # counties (+ fips for watch shading)
     d = load(os.path.join(src, "counties500k.json"))
     lines, fips = [], []
     for f in d["features"]:

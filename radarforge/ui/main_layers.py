@@ -1,12 +1,7 @@
-"""Map layer and overlay switches, storm report and chaser options."""
 from __future__ import annotations
 
 
-
-
 class LayersMixin:
-    """Part of MainWindow: map layer and overlay switches, storm report and chaser options."""
-
     def _toggle_smooth(self, on):
         self.settings["gpu_smooth"] = on
         self.view.smooth = on

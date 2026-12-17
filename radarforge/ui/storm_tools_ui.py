@@ -1,4 +1,3 @@
-"""Storm tools on screen: automatic flags overlay, rotation history window and the radar guide."""
 from __future__ import annotations
 
 import math
@@ -17,13 +16,11 @@ FLAG_STYLE = {"rotation": (QColor(255, 60, 60), "ROT"), "tds": (QColor(255, 60, 
 
 
 class StormFlagsOverlay:
-    """Flags raised by stormtools.detect() for the frame shown."""
-
     def __init__(self, settings):
         self.settings = settings
         self.flags: list = []
-        self.key = None              # (frame uid, centre) the flags belong to
-        self.follow_xy = None        # storm being followed (Tools → Follow storm)
+        self.key = None
+        self.follow_xy = None
 
     def enabled(self):
         return bool(self.settings["overlays"].get("storm_flags", False))
@@ -42,7 +39,7 @@ class StormFlagsOverlay:
         font = QFont(painter.font())
         font.setPixelSize(10)
         font.setBold(True)
-        for f in sorted(self.flags, key=lambda f: f["score"]):          # most important drawn last (on top)
+        for f in sorted(self.flags, key=lambda f: f["score"]):
             if not (x0 <= f["x"] <= x1 and y0 <= f["y"] <= y1):
                 continue
             kinds = f.get("kinds") or [f["kind"]]
@@ -88,7 +85,7 @@ class _Relay(QObject):
 class RotationChart(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.rows = []           # (time, shear 1e-3/s | None, vrot kt | None, dist km)
+        self.rows = []
         self.setMinimumHeight(260)
 
     def set_rows(self, rows):
@@ -121,7 +118,7 @@ class RotationChart(QWidget):
         def py(v, top):
             return r.bottom() - v / top * r.height()
         # guides
-        y = py(10.0, sh_max)                                      # 0.010 /s: notable low-level rotation
+        y = py(10.0, sh_max)
         qp.setPen(QPen(QColor(255, 120, 120, 120), 1, Qt.DashLine))
         qp.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
         for v in (30.0, 50.0):
@@ -160,9 +157,6 @@ class RotationChart(QWidget):
 
 
 class RotationDialog(QDialog):
-    """Rotation strength of one storm through the loaded frames (lowest tilt). The storm is followed with
-    the storm motion and the strongest shear within 6 km is used each frame."""
-
     def __init__(self, main, x, y):
         super().__init__(main)
         self.main = main
@@ -338,7 +332,6 @@ class GuideDialog(QDialog):
 
 
 def flags_for_frame(engine, frame):
-    """Run the flag rules on a frame's lowest tilt (background thread)."""
     def img(pid):
         try:
             return engine.image(frame, pid, 0)

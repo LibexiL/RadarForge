@@ -1,4 +1,3 @@
-"""Loads frames for live, archive and local-file modes (all network/decoding off the UI thread)."""
 from __future__ import annotations
 
 import os
@@ -27,9 +26,9 @@ class DataManager(QObject):
     progress = Signal(int, int)
     error = Signal(str)
     loadingChanged = Signal(bool)
-    frameDecoded = Signal()          # a volume was decoded ahead of time (its images can be made now)
-    _pollSoon = Signal()             # chunks are flowing: look again in a few seconds
-    _l3Again = Signal()              # a Level III poll ended with codes still waiting: poll again
+    frameDecoded = Signal()
+    _pollSoon = Signal()
+    _l3Again = Signal()
 
     def __init__(self, settings, parent=None):
         super().__init__(parent)
@@ -39,40 +38,34 @@ class DataManager(QObject):
         self.frames: list = []
         self.l3_needed: set = set()
         self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="rf-data")
-        # live chunk polling gets its own thread so archive downloads can never hold it up
         self._live_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="rf-live")
         self._dl_pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="rf-download")   # volume files
-        # Level III files (small) get their own downloads, so they never wait behind volume files
         self._l3_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="rf-l3")
-        # downloaded volumes are decoded straight away (newest first) instead of when the loop first plays them
         self._decode_pool = ThreadPoolExecutor(max_workers=decoder_count(), thread_name_prefix="rf-decode")
-        self._sync_gen = -1              # generation an archive sync is running for (-1: none)
+        self._sync_gen = -1
         self._last_sync = 0.0
         self._loading = 0
-        self._gen = 0                   # bumps when mode/site changes -> stale jobs drop results
+        self._gen = 0
         self._lock = threading.RLock()
         self._tracker: ChunkTracker | None = None
-        self._poller = None              # live Level II from a polling server (data/polling.py) instead of AWS
+        self._poller = None
         self.source_name = "NOAA on AWS"
         self._l3_seen: set = set()
-        self._l3_alt: dict = {}          # requested code -> older code this radar actually has (N0B -> N0Q)
-        self._pending_l3: list = []       # archive Level III waiting for its Level II volumes to arrive
+        self._l3_alt: dict = {}
+        self._pending_l3: list = []
         self._l2_expected = False
-        self._l3_gen = -1                 # generation a Level III poll is running for (-1: none)
-        self._l3_again = False            # codes were asked for while a poll ran: poll again when it ends
+        self._l3_gen = -1
+        self._l3_again = False
         self._last_l3_poll = 0.0
-        self._l3_last: dict = {}          # code -> newest key listed (live: later polls list only what's newer)
-        self._l3_fail: dict = {}          # key -> failed downloads/decodes (tried again, up to 3 times)
+        self._l3_last: dict = {}
+        self._l3_fail: dict = {}
         self._live_timer = QTimer(self)
         self._live_timer.timeout.connect(self._live_tick)
-        # Level III on its own clock: tied to the Level II poll (every 15 s by default) it was checked only
-        # every 30 s, and a new volume's products took that long to show
         self._l3_timer = QTimer(self)
         self._l3_timer.timeout.connect(self._l3_tick)
         self._pollSoon.connect(lambda: QTimer.singleShot(3000, self._poll_live_now))
         self._l3Again.connect(lambda: self._poll_l3() if self.mode == "live" else None)
         VOLUMES.capacity = volume_capacity(settings)
-        # keep the download cache from filling the disk (old files first, then down to 3 GB)
         threading.Thread(target=aws.prune_cache, daemon=True, name="rf-prune").start()
 
     # ------------------------------------------------------------------ helpers
@@ -107,18 +100,13 @@ class DataManager(QObject):
         return best
 
     def _insert_frame(self, frame):
-        # a new list, never one changed in place: the window reads self.frames from the UI thread without the
-        # lock, and a list being sorted looks empty to other threads until the sort ends
         with self._lock:
             self.frames = sorted(self.frames + [frame], key=lambda f: f.time)
             self._inherit_l3(frame)
 
-    L3_CARRY_S = 12 * 60     # a Level III product stays on later frames for this long (until a newer one comes)
+    L3_CARRY_S = 12 * 60
 
     def _inherit_l3(self, frame):
-        """A new frame starts with the Level III products of the frame before it (up to 12 minutes old) until
-        its own arrive: a new live volume has no N0G / N0B for its first minutes, which left the panel empty
-        for much of every volume."""
         i = self.frames.index(frame)
         if i == 0:
             return
@@ -131,7 +119,7 @@ class DataManager(QObject):
             if t is not None and 0 <= (frame.time - t).total_seconds() <= self.L3_CARRY_S:
                 add[code] = prod
         if add:
-            frame.l3 = {**frame.l3, **add}       # (a new dict: the UI thread may be reading the old one)
+            frame.l3 = {**frame.l3, **add}
 
     def _trim(self):
         n = int(self.settings["loop_frames"])
@@ -140,8 +128,6 @@ class DataManager(QObject):
                 self.frames = self.frames[-n:]
 
     def _early_frame(self, gen, f, tmp, nbytes, early, total):
-        """A frame from the first part of a volume file (its complete lowest sweeps), shown until the whole
-        file is in and replaces it."""
         def stale():
             return gen != self._gen
 
@@ -163,7 +149,7 @@ class DataManager(QObject):
                 frame = self._find_frame(f.time, 60)
                 if frame is None:
                     frame = Frame(self.site_id, f.time, l2_volume=vol, label=f.name)
-                    frame.gaps = 1                       # (marks it as partial: the full file replaces it)
+                    frame.gaps = 1
                     self._insert_frame(frame)
                 elif frame.from_chunks and frame.gaps and not frame.live:
                     frame.set_level2(vol)
@@ -181,9 +167,6 @@ class DataManager(QObject):
         self._decode_pool.submit(job)
 
     def _decode_ahead(self, gen, frame):
-        """Decode a frame's downloaded volume now, so the loop is ready about when its last file arrives
-        (rather than decoding one volume at a time once everything is in). Newest first, and always behind
-        anything on screen."""
         path = frame.l2_path
         if not path or frame._l2 is not None or VOLUMES.peek(path) is not None:
             return
@@ -199,10 +182,8 @@ class DataManager(QObject):
             if frame not in filed:
                 return
             age = len(filed) - 1 - filed.index(frame)            # 0 = the newest volume file
-            # (a loop longer than the volume cache holds is decoded too: each frame's images are made as its
-            # volume comes in, so the volume can go again)
             try:
-                with decode_slot(10 + age, cancelled=stale):     # (waits its turn before claiming the volume)
+                with decode_slot(10 + age, cancelled=stale):
                     if stale() or VOLUMES.peek(path) is not None:
                         return
                     VOLUMES.get(path, frame.site)
@@ -215,8 +196,6 @@ class DataManager(QObject):
         self._decode_pool.submit(job)
 
     def _frame_for_l3(self, t):
-        """The Level II frame a Level III product belongs to: the volume that started at or just before its
-        volume time (products of a SAILS cut or late tilt carry the volume's start time, give or take)."""
         best = None
         for f in self.frames:
             if not f.has_level2():
@@ -227,25 +206,20 @@ class DataManager(QObject):
         return best
 
     def attach_l3(self, prod, gen=None) -> bool:
-        """Attach a Level III product to its volume's frame, carrying it forward to later frames. [gen]: the
-        generation it was fetched for (checked under the lock: a product for a radar just left never lands).
-        Returns False when it was older than the live loop reaches (so older ones needn't be fetched)."""
         t = prod.vol_time or prod.time
         with self._lock:
             if gen is not None and gen != self._gen:
                 return False
             if self._l2_expected:
-                self._pending_l3.append(prod)          # archive: wait until the Level II volumes are all in
+                self._pending_l3.append(prod)
                 return True
             has_l2 = any(f.has_level2() for f in self.frames)
             loop = int(self.settings["loop_frames"]) if self.mode == "live" else 0
 
-            def room():                                # (live) a frame for it would still be in the loop
+            def room():
                 return not loop or sum(1 for f in self.frames if (f.time - t).total_seconds() > 60) < loop
             target = self._frame_for_l3(t) if has_l2 else self._find_frame(t, 60)
             if has_l2 and self._loading > 0 and (target is None or abs((t - target.time).total_seconds()) > 90):
-                # the loop is still downloading and this product's own volume isn't in yet: give it a frame of
-                # its own (the volume joins that frame when it arrives) rather than an older volume's frame
                 own = self._find_frame(t, 60)
                 if own is None and room():
                     own = Frame(self.site_id, t, label="L3")
@@ -256,10 +230,8 @@ class DataManager(QObject):
                 if not has_l2:
                     if not room():
                         return False
-                    # Level III only: every product time becomes its own frame
                     target = Frame(self.site_id, t, label="L3")
                     self._insert_frame(target)
-                # otherwise it is only carried forward to later frames (never shown before it existed)
             touched = []
             if target is not None:
                 cur = target.l3.get(prod.awips)
@@ -275,7 +247,7 @@ class DataManager(QObject):
                 cur = f.l3.get(prod.awips)
                 cur_t = (cur.vol_time or cur.time) if cur is not None else None
                 if cur is None or (cur_t is not None and cur_t < t):
-                    f.l3 = {**f.l3, prod.awips: prod}      # (a new dict: the UI may be reading the old one)
+                    f.l3 = {**f.l3, prod.awips: prod}
                     f.revision += 1
                     touched.append(f)
             too_old = target is None and not room()
@@ -308,7 +280,6 @@ class DataManager(QObject):
         if mode == "live":
             self.start_live()
         elif mode == "archive" and window is not None:
-            # same period, new radar
             self.mode = "archive"
             t0, t1 = window
             self.status.emit(f"Archive: finding {site_id} volumes for {t0:%Y-%m-%d %H:%M}–{t1:%H:%M}Z…")
@@ -328,12 +299,12 @@ class DataManager(QObject):
                     self._flush_pending_l3()
                     self.status.emit(f"Archive: {len(self.frames)} {site_id} frames loaded")
             self._submit(work)
-            if self.l3_needed:          # Level III downloads alongside (held until the volumes are in)
+            if self.l3_needed:
                 self._submit(self._archive_l3, t0 - timedelta(minutes=12), t1 + timedelta(minutes=8),
                              set(self.l3_needed))
 
     def _reset(self):
-        with self._lock:                 # (work for the old generation checks it under this lock before it writes)
+        with self._lock:
             self._gen += 1
             self.frames = []
             self._pending_l3 = []
@@ -356,8 +327,6 @@ class DataManager(QObject):
 
     # ------------------------------------------------------------------ live
     def start_live(self):
-        """Newest volume first (from the live chunks), then the loop is filled in from the archive,
-        newest first; Level III starts at the same time."""
         self.stop_live()
         self._reset()
         aws.forget_listings()             # (a reload lists afresh)
@@ -377,7 +346,6 @@ class DataManager(QObject):
         self._l3_timer.start(self.L3_FAST_S * 1000)
 
     def _start_aws_live(self, gen=None):
-        """Live Level II from NOAA's buckets: the newest volume from the chunks, the loop from the archive."""
         self._poller = None
         self.source_name = "NOAA on AWS"
         self._tracker = ChunkTracker(self.site_id)
@@ -385,7 +353,7 @@ class DataManager(QObject):
         if gen is None:
             self._submit_live(self._live_first)
             self._submit(self._live_backfill)
-        else:                          # (already on the live thread: a polling server failed)
+        else:
             self._submit(self._live_backfill)
             self._live_first(gen)
 
@@ -411,7 +379,6 @@ class DataManager(QObject):
             if gen != self._gen or pc.cancelled:
                 return None
             return pc.fetch(pf)
-        # the earlier volumes download while the newest one does (it shows first)
         futs = [(pf, self._dl_pool.submit(fetch, pf)) for pf in reversed(files[:-1])]
         self._polled_apply(gen, files[-1], live=True)
         with self._lock:
@@ -512,7 +479,7 @@ class DataManager(QObject):
                 if had and pf.size is not None and pf.size <= had and not is_newest:
                     with self._lock:
                         f = self._find_frame(pf.time, 60)
-                    if f is not None and f.live:            # finished: no longer the volume being scanned
+                    if f is not None and f.live:
                         f.live = False
                         self.frameUpdated.emit(f)
                     continue
@@ -525,7 +492,6 @@ class DataManager(QObject):
             pc.busy = False
 
     def loop_length_changed(self):
-        """The loop length setting changed (live): drop the oldest frames, or load the extra ones straight away."""
         self._trim()
         self._emit_frames()
         if self.mode != "live":
@@ -537,10 +503,9 @@ class DataManager(QObject):
             self._last_sync = time.time()
             self._submit(self._archive_sync)
         else:
-            self._last_sync = 0.0               # a sync is running: another one at the next tick
+            self._last_sync = 0.0
 
     def reload_live(self):
-        """Start the live feed for this radar again from scratch (Radar → Reload live data)."""
         if self.mode == "live":
             self.start_live()
 
@@ -551,17 +516,16 @@ class DataManager(QObject):
             self._poller.cancelled = True
         self._poller = None
         if self._tracker is not None:
-            self._tracker.cancelled = True          # an in-flight poll for the old radar stops early
+            self._tracker.cancelled = True
         self._tracker = None
         if self.mode == "live":
             self.mode = "idle"
 
     def _live_first(self, gen):
-        tr = self._tracker                  # (this radar's: another may have been chosen by the time it's done)
+        tr = self._tracker
         self._live_poll_once(gen, tr)
         if tr is None or gen != self._gen or tr.cancelled:
             return
-        # the volume between the newest archive file and the live one: the archive is a few minutes behind
         try:
             newest = aws.latest_level2(tr.site, 1)
             ev = tr.load_previous(newest[-1].time + timedelta(seconds=60) if newest else None)
@@ -602,8 +566,6 @@ class DataManager(QObject):
                 self.loadingChanged.emit(False)
 
     def _load_l2_files_inner(self, gen, files):
-        """Downloads [files] (several at once, in the order given) and adds a frame for each as it arrives; each
-        is decoded straight away. Choosing another radar stops what's left, mid-download too."""
         total = len(files)
         done = 0
         self.progress.emit(0, total)
@@ -620,9 +582,6 @@ class DataManager(QObject):
         def one(f):
             return f, aws.fetch_file(aws.L2_BUCKET, f.key, cancelled=stale)
 
-        # the first 30% of every file first (the lowest tilts live there: each is decoded and shown as soon as
-        # it's in), then the rest of each file. Live, too: the loop behind the newest volume used to wait for
-        # whole files (5-15 MB each) before any of it showed
         parts = {}
 
         def head(f):
@@ -633,10 +592,9 @@ class DataManager(QObject):
             except OSError:
                 pass
             part = path.with_name(path.name + ".part")
-            # (30%: the lowest tilt's velocity cut comes after its reflectivity cut, 22-34% of the way in)
             h = max(2_500_000, int(f.size * 0.3)) if f.size else 3_500_000
             if f.size and h >= f.size:
-                return one(f)                    # a small file (clear air): all of it in one go
+                return one(f)
             parts[f.key] = (part, h)
             got = aws.fetch_range(aws.L2_BUCKET, f.key, 0, h - 1, part, cancelled=stale)
             self._early_frame(gen, f, str(part), got, early, total)
@@ -645,11 +603,9 @@ class DataManager(QObject):
         def tail(f):
             hf = heads.get(f.key)
             if hf is not None:
-                # its first part first (queued before every tail, so already running or done: no deadlock); a
-                # tail that started first used to ask for bytes past the end of a small file
                 try:
                     if hf.result()[1] is not None:
-                        return f, None               # the first part was the whole file: it's counted there
+                        return f, None
                 except Exception:
                     pass
             path = aws.cached_path(aws.L2_BUCKET, f.key)
@@ -664,7 +620,6 @@ class DataManager(QObject):
             tried = {"again": False}
 
             def prog(p, got, tot):
-                # the first fifth had no complete sweep (an unusual scan): one more try further in
                 if not tried["again"] and f.key not in early["pending"] and tot > 0 and got >= tot * 0.45:
                     tried["again"] = True
                     self._early_frame(gen, f, str(p), got, early, total)
@@ -674,7 +629,6 @@ class DataManager(QObject):
 
         heads = {}
         if len(files) > 1:
-            # the first file's start on its own (it's what shows first), then every file's start, then the rest
             heads[files[0].key] = self._dl_pool.submit(head, files[0])
             futures = [heads[files[0].key]]
             wait(futures, timeout=1.5)
@@ -700,10 +654,10 @@ class DataManager(QObject):
                         self.status.emit(f"Download failed – {aws.friendly_error(exc)}")
                     done += 1
                     continue
-                if path is None:                 # (a head: its early frame is made elsewhere)
+                if path is None:
                     continue
                 with self._lock:
-                    if stale():                  # (checked under the lock: _reset clears the list under it)
+                    if stale():
                         return
                     early["pending"].discard(f.key)
                     frame = self._find_frame(f.time, 60)
@@ -715,7 +669,7 @@ class DataManager(QObject):
                         frame.l2_rev += 1
                         frame.revision += 1
                     elif frame.from_chunks and frame.gaps and not frame.live:
-                        frame.replace_with_file(str(path))      # (the early, lowest-tilt version goes)
+                        frame.replace_with_file(str(path))
                     else:
                         frame = None
                 done += 1
@@ -768,8 +722,6 @@ class DataManager(QObject):
                 self._apply_live_event(ev, gen)
             if events and not events[-1]["complete"] or tr.gap_since is not None or \
                     time.time() - tr.last_progress < 60:
-                # mid-volume, waiting on a late chunk, or a volume just ended (the next starts within seconds):
-                # check again soon rather than at the next regular poll
                 self._pollSoon.emit()
         except Exception as exc:
             if gen == self._gen:
@@ -781,7 +733,7 @@ class DataManager(QObject):
         t, vol, complete = ev["time"], ev["volume"], ev["complete"]
         with self._lock:
             if gen is not None and gen != self._gen:
-                return                        # (another radar was chosen meanwhile)
+                return
             f = self._find_frame(t, 60)
             if f is None:
                 f = Frame(self.site_id, t, l2_volume=vol, live=not complete, label="live")
@@ -807,8 +759,6 @@ class DataManager(QObject):
         self.status.emit(msg + f" — updated {datetime.now(timezone.utc):%H:%M:%S}Z")
 
     def _archive_sync(self, gen):
-        """Every 90 s (live): fill holes in the loop from the archive, and swap volumes that were built from
-        incomplete chunks for the complete archive files once those are published."""
         if self._sync_gen == gen or gen != self._gen:
             return
         self._sync_gen = gen
@@ -873,8 +823,8 @@ class DataManager(QObject):
             if self._sync_gen == gen:
                 self._sync_gen = -1
 
-    L3_POLL_S = 15           # live: how often Level III is checked (a cheap request: only newer files are listed)…
-    L3_FAST_S = 5            # …and while the newest volume still lacks a product on screen (they follow each scan)
+    L3_POLL_S = 15
+    L3_FAST_S = 5
 
     def _l3_tick(self):
         if self.mode != "live":
@@ -888,7 +838,6 @@ class DataManager(QObject):
 
     @staticmethod
     def _has_own_l3(frame, code) -> bool:
-        """Whether a frame has its own volume's product (not one carried over from the volume before)."""
         prod = frame.l3.get(code)
         if prod is None:
             return False
@@ -896,7 +845,6 @@ class DataManager(QObject):
         return t is not None and abs((t - frame.time).total_seconds()) <= 90
 
     def _l3_mark(self, key, ok, gen=None):
-        """Remember a Level III file as done once it decoded; a failed one is tried again (up to 3 times)."""
         with self._lock:
             if gen is None or gen == self._gen:
                 self._l3_mark_locked(key, ok)
@@ -911,16 +859,12 @@ class DataManager(QObject):
             if n >= 3:
                 self._l3_seen.add(key)
 
-    # SAILS repeats the lowest tilt (and its products) up to 4 times a volume: list enough files to reach back
-    # to the oldest frame of the loop, not just the last few minutes
     L3_PER_VOLUME = 4
 
     def _poll_l3(self, force=False):
         if not self.l3_needed or self.site is None:
             return
         if self._l3_gen == self._gen:
-            # one poll per radar at a time: this one runs again as soon as it's done (a product just asked for,
-            # e.g. after a tilt change, used to wait for the next round)
             self._l3_again = True
             return
         self._l3_again = False
@@ -961,9 +905,7 @@ class DataManager(QObject):
                             return
                         if files:
                             self._l3_last[code] = max(self._l3_last.get(code, ""), files[-1].key)
-                        # newest first, so the frame on screen gets its product first
                         keys = [lf.key for lf in reversed(files) if lf.key not in self._l3_seen]
-                        # and the ones that failed before, once more
                         keys += [k for k in self._l3_fail if k.split("_")[1] == code and k not in self._l3_seen
                                  and k not in keys]
                     self._load_l3_keys(gen, keys, code, site_id)
@@ -976,7 +918,6 @@ class DataManager(QObject):
         self._submit(work)
 
     def _load_l3_keys(self, gen, keys, code, site_id):
-        """Downloads Level III files (several at once) and attaches each product as it decodes, in order."""
         def get(key):
             if gen != self._gen:
                 raise aws.Cancelled(key)
@@ -991,7 +932,7 @@ class DataManager(QObject):
                 except aws.Cancelled:
                     return
                 except Exception:
-                    try:                       # once more: a dropped download shouldn't lose the frame's product
+                    try:
                         if gen != self._gen:
                             return
                         prod = read_level3(aws.fetch(aws.L3_BUCKET, key), awips_hint=code, site_hint=site_id)
@@ -1002,7 +943,7 @@ class DataManager(QObject):
                     return
                 self._l3_mark(key, True, gen)
                 if not self.attach_l3(prod, gen) and gen == self._gen:
-                    return                     # older than the loop: so are the rest (newest come first)
+                    return
         finally:
             if gen != self._gen:
                 for _k, fut in futs:
@@ -1010,7 +951,6 @@ class DataManager(QObject):
 
     # ------------------------------------------------------------------ archive
     def load_archive(self, files: list, l3: bool = True):
-        """files: list of aws.L2File to load as frames."""
         self.stop_live()
         self._reset()
         self.mode = "archive"
@@ -1028,7 +968,7 @@ class DataManager(QObject):
                 self.status.emit(f"Archive: {len(self.frames)} frames loaded "
                                  f"({files[0].time:%Y-%m-%d %H:%M}–{files[-1].time:%H:%M}Z)")
         self._submit(work)
-        if l3 and self.l3_needed:       # Level III downloads alongside (held until the volumes are in)
+        if l3 and self.l3_needed:
             self._submit(self._archive_l3, start, end, set(self.l3_needed))
 
     def _archive_l3(self, gen, start, end, codes):
@@ -1041,7 +981,7 @@ class DataManager(QObject):
             code = self._l3_alt.get(want, want)
             try:
                 files = aws.list_level3_range(site.l3_id, code, start, end)
-                if not files:                      # older cases: the same data under its older code
+                if not files:
                     for alt in l3_fallbacks(want):
                         files = aws.list_level3_range(site.l3_id, alt, start, end)
                         if files:
@@ -1077,7 +1017,7 @@ class DataManager(QObject):
                 self.progress.emit(i, total)
                 l2_err = None
                 try:
-                    vol = VOLUMES.get(p)          # decoded once: the frame uses this same decode
+                    vol = VOLUMES.get(p)
                     ok = len(vol.sweeps) > 0
                 except Exception as exc:
                     ok = False
@@ -1097,7 +1037,6 @@ class DataManager(QObject):
                     self._emit_frames()
                     continue
                 if l2_err is not None and _looks_level2(p):
-                    # a Level II file that didn't decode: say why, rather than trying it as Level III
                     self.status.emit(f"Could not read {os.path.basename(p)}: {l2_err}")
                     continue
                 try:
@@ -1112,7 +1051,6 @@ class DataManager(QObject):
 
 
 def _looks_level2(path: str) -> bool:
-    """A Level II archive file by its name (KTLX20240501_221532_V06, with or without .gz / _MDM) or header."""
     import re
     name = os.path.basename(path).upper()
     if re.match(r"^[A-Z]{4}\d{8}_\d{6}(_V\d\d)?", name):

@@ -1,4 +1,3 @@
-"""3-D gridding: beams interpolated in height, the cone of silence left empty, masking and product rules."""
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,7 +7,6 @@ from radarforge.tools import grid3d
 
 
 def _tilt(el, field, ng=800, gs=0.25):
-    """A synthetic sweep: 360 one-degree radials, values = field(x, y, z) at each gate's beam centre."""
     az = np.arange(360) + 0.5
     r = 0.25 + np.arange(ng) * gs
     A, R = np.meshgrid(np.radians(az), r, indexing="ij")
@@ -21,7 +19,6 @@ def _tilt(el, field, ng=800, gs=0.25):
 
 
 def _storm(x, y, z):
-    """60 dBZ at (-40, 0) km, 5 km up, falling off with distance; no echo (NaN) below 0 dBZ."""
     d = np.sqrt((x + 40) ** 2 + y ** 2 + ((z - 5) * 2) ** 2)
     v = 60 - 4 * d
     return np.where(v > 0, v, np.nan)
@@ -47,7 +44,6 @@ def test_grid_follows_the_storm_between_beams():
 
 
 def test_cone_of_silence_stays_empty():
-    """Above the highest beam (plus half a beamwidth) there is no data, however strong the echo below."""
     everywhere = lambda x, y, z: np.full(np.shape(x), 50.0)        # noqa: E731
     tilts = [_tilt(e, everywhere, ng=200) for e in ELS]
     g = grid3d.build(tilts, None, (5, -2, 9, 2), 16.0, "REF")         # 5-9 km from the radar
@@ -65,7 +61,7 @@ def test_dual_pol_is_masked_by_reflectivity():
     weak = lambda x, y, z: np.full(np.shape(x), 10.0)              # noqa: E731
     g = grid3d.build([_tilt(e, cc, ng=300) for e in ELS[:6]], [_tilt(e, weak, ng=300) for e in ELS[:6]],
                      (10, -5, 20, 5), 8.0, "CC")
-    assert np.allclose(g.values.astype(np.float32), 1.0, atol=0.01)   # weak echo: CC hidden (floor 1.0)
+    assert np.allclose(g.values.astype(np.float32), 1.0, atol=0.01)
     assert g.context is not None
 
 
@@ -86,11 +82,9 @@ def test_plan_limits_the_grid():
 
 
 def test_strongest_echo_reported_at_a_measured_height():
-    """Below the lowest beam the grid repeats the lowest tilt: the strongest echo is placed at a height the radar
-    actually measured (never 0 ft when the lowest beam is well up), and it is the core."""
     low = lambda x, y, z: np.where(z < 2.5, 66.0, 40.0)               # noqa: E731
     tilts = [_tilt(e, low, ng=600) for e in ELS]
-    g = grid3d.build(tilts, None, (-120, -10, -100, 10), 16.0, "REF")  # ~110 km out: lowest beam ~1.6 km up
+    g = grid3d.build(tilts, None, (-120, -10, -100, 10), 16.0, "REF")
     st = grid3d.stats(g)
     v, _x, _y, z = st["max"]
     b0 = float(np.asarray(g.info["beam0"], np.float32).mean())

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.33.2 – 2026-12-17
+
+- The grey theme with the black map is now called **Graphite** (same colours). If you were using it, nothing changes.
+- README: RadarForge for Android, the newer features (chaser watch list, storm track cones, live camera video,
+  the pen) and the current menus and settings pages.
+- Tidier source code, with no change to how anything works.
+
 ## 1.33.1 – 2026-12-16
 
 **The freezing line really doesn't slow things down now.**

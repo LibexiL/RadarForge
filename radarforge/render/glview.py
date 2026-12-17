@@ -1,4 +1,3 @@
-"""Multi-panel OpenGL radar view (1-6 linked panels)."""
 from __future__ import annotations
 
 import math
@@ -28,7 +27,7 @@ from .map_tools import MapToolsMixin
 from .view_common import DEFAULT_COLORS, LEGEND_H, HOVER_DELAY_MS, LAYOUTS
 
 
-GPU_BUDGET_BYTES = 1024 * 1024 * 1024     # radar images kept on the graphics card (about 2.6 MB each)
+GPU_BUDGET_BYTES = 1024 * 1024 * 1024
 GPU_MIN_IMAGES = 96
 
 
@@ -38,7 +37,6 @@ def default_format():
 
 
 def _text(log) -> str:
-    """A GL info log as text (PyOpenGL gives bytes or str depending on version)."""
     return log.decode(errors="replace") if isinstance(log, (bytes, bytearray)) else str(log or "")
 
 
@@ -56,8 +54,6 @@ class Panel:
 
 
 class ViewTransform:
-    """World (km) <-> screen mapping for one panel."""
-
     def __init__(self, rect: QRectF, cx: float, cy: float, scale: float):
         self.rect = rect
         self.cx, self.cy, self.scale = cx, cy, scale
@@ -81,7 +77,6 @@ class ViewTransform:
 
 
 def window_format(depth=True):
-    """Default format plus the depth/stencil buffers QPainter and 3-D drawing need."""
     fmt = QSurfaceFormat(QSurfaceFormat.defaultFormat())
     fmt.setStencilBufferSize(8)
     if depth:
@@ -90,19 +85,13 @@ def window_format(depth=True):
 
 
 class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
-    """The radar panels. A native OpenGL window (embedded with make_container()).
-
-    It draws straight to its own window instead of through Qt's widget compositor
-    (QOpenGLWidget), which some NVIDIA drivers get wrong: black map, frozen or
-    mirrored screen after a resize.
-    """
-    cursorMoved = Signal(float, float, int)       # world x, y (km), panel index (-1 outside)
+    cursorMoved = Signal(float, float, int)
     panelMenuRequested = Signal(int, object)      # panel index, global QPoint
     lineDrawn = Signal(str, float, float, float, float)   # tool, x0, y0, x1, y1 (km)
-    penChanged = Signal()                                  # a drawing was added, undone or cleared
+    penChanged = Signal()
     boxDrawn = Signal(float, float, float, float)         # x0, y0, x1, y1 (km)
     siteClicked = Signal(str)
-    mapClicked = Signal(float, float)    # a plain left click (no drag) on the map, world km
+    mapClicked = Signal(float, float)
     viewChanged = Signal()
     panelActivated = Signal(int)
     trackChanged = Signal()                               # storm track placed / moved / cleared
@@ -110,9 +99,9 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
     def __init__(self, parent=None):
         super().__init__(QOpenGLWindow.NoPartialUpdate)
         self.setFormat(window_format())
-        self.host = None                  # the QWidget container (set by make_container)
-        self.drop_handler = None          # callable(kind, event) for files dragged onto the map
-        self.overlay_image = None         # drawn on top (panel drop zones while dragging a panel)
+        self.host = None
+        self.drop_handler = None
+        self.overlay_image = None
         self.panels: list = [Panel(0, "REF")]
         self.layout_n = 1
         self.cx, self.cy, self.scale = 0.0, 0.0, 2.0   # scale: px per km
@@ -124,48 +113,45 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         self.show_range_rings = False
         self.show_sites = True
         self.show_tdwr = False
-        self._sites_xy = []               # [(id, x, y, type)] projected radar sites
+        self._sites_xy = []
         self.show_legend = True
         self.smooth = False
         self.tool = "pan"
-        self.overlays: list = []          # objects with paint(painter, view_transform, panel, widget)
-        self.underlays: list = []         # objects with paint_below(...) drawn beneath the radar data
-        self.mode = "radar"               # "radar" | "models" (the Models view draws model maps instead)
-        self.model_layer = None           # the Models view's layer (paint_below + paint)
-        self.hover_providers: list = []   # objects with hover(x, y, tolerance_km) -> str|None
+        self.overlays: list = []
+        self.underlays: list = []
+        self.mode = "radar"
+        self.model_layer = None
+        self.hover_providers: list = []
         self.cursor_world = None
         self.cursor_panel = -1
         self.link_cursor = True
         self.invert_wheel = False
         self.hover_text = True
-        self.maps_under_radar = True      # map lines beneath the radar data (False: drawn over it)
+        self.maps_under_radar = True
         self.distance_units = "nm"
         self.height_units = "kft"
         self.active_panel = 0
         self._drag = None
         self._line = None                 # (tool, x0, y0, x1, y1)
-        self.persistent_lines: list = []  # [(label, x0, y0, x1, y1, QColor)]
-        self._boxdrag = None              # box being dragged (x0, y0, x1, y1)
-        self.drop_panel = -1              # panel highlighted while dragging a colour table
+        self.persistent_lines: list = []
+        self._boxdrag = None
+        self.drop_panel = -1
         self._hover_site = None
         self.box3d = None                 # selected 3-D area shown on the map
-        # storm track tool: {"a": (x, y) storm now, "b": (x, y) storm after "minutes", "start": datetime,
-        # "etas": [(town, minutes, x, y)]}; positions in km
         self.track = None
         self.track_minutes = 60
-        # the pen: drawings pinned to the map ({"c": "#rrggbb", "w": px, "p": [[lat, lon], ...]})
         self.pen_strokes = []
         self.pen_color = "#ffd400"
         self.pen_width = 3.5
-        self._pen_live = None                  # the stroke being drawn: [(x, y) km]
+        self._pen_live = None
         self._pen_last = None                  # its last point on screen
-        self._pen_km = {}                      # (id(stroke), lat0, lon0) -> its points in km
-        self.track_time_fn = None         # () -> datetime of the frame shown (track times count from it)
-        self.track_default_fn = None      # (x, y, minutes) -> (x, y): where the storm motion takes it
-        self.track_half_width = 10.0      # km either side of the track for "towns in its path"
+        self._pen_km = {}
+        self.track_time_fn = None
+        self.track_default_fn = None
+        self.track_half_width = 10.0
         self._track_drag = None           # "a" / "b" while dragging an end
         self._gl_ready = False
-        self.paint_serial = 0             # counts finished paints (loop export waits for a fresh one)
+        self.paint_serial = 0
         self._gpu: OrderedDict = OrderedDict()
         self._gpu_bytes: dict = {}        # what each image takes on the graphics card
         self._gpu_total = 0
@@ -178,12 +164,10 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         self.colors = {k: QColor(*v) for k, v in DEFAULT_COLORS.items()}
         self.layer_style = dict(LAYER_STYLE)
         self.font_small = ui_font(8)
-        self.font_city = ui_font(9)          # city labels (themes can change these three)
+        self.font_city = ui_font(9)
         self.font_site = ui_font(8)          # radar site labels
         self.font_label = ui_font(9)
         self.font_header = ui_font(9, True)
-        # rendering caches: the finished scene (so hover only redraws the cursor), text sprites,
-        # colour-bar images and city label placement
         self._scene_dirty = True
         self._cache = None                # (fbo, tex, w, h)
         import os
@@ -194,12 +178,10 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         self._wheel_timer.setSingleShot(True)
         self._wheel_timer.setInterval(180)
         self._wheel_timer.timeout.connect(self.update)
-        # the hover box: our own pop-up (system tooltips don't show over an OpenGL window everywhere),
-        # shown after the mouse rests on something for HOVER_DELAY_MS
-        self.clickable_fn = None          # (x, y, tolerance_km) -> bool: a click there opens something
-        self._hover_box = None            # (text, QPointF) drawn by _paint_live
+        self.clickable_fn = None
+        self._hover_box = None
         self._hover_pending = None
-        self._hover_doc = None            # (text, QTextDocument) laid out once per text
+        self._hover_doc = None
         self._grabbing = False
         self._hover_timer = QTimer(self)
         self._hover_timer.setSingleShot(True)
@@ -231,7 +213,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         return self.colors["map_bg"]
 
     def set_fonts(self, fonts: dict):
-        """Theme fonts: {"city": QFont, "site": QFont, "title": QFont}."""
         if fonts.get("city") is not None:
             self.font_city = fonts["city"]
         if fonts.get("site") is not None:
@@ -243,7 +224,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         self.update()
 
     def set_colors(self, colors: dict, layer_style: dict | None = None):
-        """Apply theme colours (role -> QColor) and optional map layer styles."""
         for k, v in colors.items():
             if k in self.colors:
                 self.colors[k] = QColor(v)
@@ -253,8 +233,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         self._legend_cache.clear()
         self.update()
 
-    # QWidget.update() is used everywhere for "something changed": that invalidates the cached
-    # scene. Cursor-only changes call update_cursor(), which reuses it.
     def update(self, *args):
         self._scene_dirty = True
         super().update(*args)
@@ -303,7 +281,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
                 yield sid, x, y, kind
 
     def site_at(self, pos, radius_px=11.0):
-        """Radar site id under a screen position (or None)."""
         if not self.show_sites or self.mode == "models":
             return None
         i = self.panel_at(pos)
@@ -359,14 +336,13 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
     def resizeGL(self, w, h):
         self._layout()
         self._city_cache.clear()
-        self.update()          # a native window that shrinks gets no expose event: redraw it ourselves
+        self.update()
 
     # ------------------------------------------------------------------ GL setup
     def initializeGL(self):
         try:
             self._init_gl()
         except Exception as exc:
-            # A driver that can't build our shaders: say so on the map rather than failing every frame
             import logging
             logging.getLogger(__name__).exception("OpenGL setup failed")
             self._gl_ready = False
@@ -475,11 +451,10 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         GL.glPixelStorei(GL.GL_UNPACK_ALIGNMENT, 1)
         GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_R16F, ng, nrad, 0, GL.GL_RED, GL.GL_HALF_FLOAT,
                         np.ascontiguousarray(vals))
-        img.extra.pop("_gpu", None)          # the graphics card has it now; made again if this texture is dropped
+        img.extra.pop("_gpu", None)
         for p, v in ((GL.GL_TEXTURE_MIN_FILTER, GL.GL_NEAREST), (GL.GL_TEXTURE_MAG_FILTER, GL.GL_NEAREST),
                      (GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP_TO_EDGE), (GL.GL_TEXTURE_WRAP_T, GL.GL_CLAMP_TO_EDGE)):
             GL.glTexParameteri(GL.GL_TEXTURE_2D, p, v)
-        # geometry: one wedge (2 triangles) per radial
         r_in = max(0.0, img.first_gate - img.gate_spacing / 2)
         r_out = img.max_range + img.gate_spacing
         if img.ground_range:
@@ -517,8 +492,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         size = vals.nbytes + verts.nbytes
         self._gpu_bytes[key] = size
         self._gpu_total += size
-        # every scan of a loop in every panel stays on the graphics card (six panels of a 60-scan loop is 360
-        # images): dropping one only to upload it again a moment later made long loops stutter
         while len(self._gpu) > GPU_MIN_IMAGES and self._gpu_total > GPU_BUDGET_BYTES:
             k, old = self._gpu.popitem(last=False)
             self._gpu_total -= self._gpu_bytes.pop(k, 0)
@@ -605,7 +578,7 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
                 if self._native(painter, lambda: self._store_scene(fw, fh)):
                     self._cache_valid = True
                 else:
-                    self._cache_ok = False          # never try again this session
+                    self._cache_ok = False
             self._scene_dirty = False
         self._paint_live(painter)
         painter.end()
@@ -633,7 +606,7 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
             if not complete:
                 raise RuntimeError("scene cache framebuffer incomplete")
         GL.glDisable(GL.GL_SCISSOR_TEST)
-        for _ in range(8):                              # clear old errors so we only see the blit's
+        for _ in range(8):
             if GL.glGetError() == GL.GL_NO_ERROR:
                 break
         GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, self.defaultFramebufferObject())
@@ -659,7 +632,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         GL.glEnable(GL.GL_BLEND)
 
     def _paint_scene(self, painter):
-        # 1) background   2) layers that go *under* the radar   3) radar + maps   4) overlays
         self._native(painter, self._gl_clear)
         if self.mode == "models":
             under = [self.model_layer] if self.model_layer is not None else []
@@ -681,8 +653,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setRenderHint(QPainter.TextAntialiasing, True)
         self._header_w = max((self._header_width(p) for p in self.panels), default=0)
-        # map overlays depend only on the view, not the product: render them once per panel size
-        # (a 2x2 layout paints them once instead of four times) and stamp the image into each panel
         layers = {}
         for p in self.panels:
             key = (round(p.rect.width()), round(p.rect.height()))
@@ -706,7 +676,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
             painter.drawRect(p.rect.adjusted(0, 0, -1, -1))
 
     def _paint_live(self, painter):
-        """Things that change with every mouse move: cursor, readouts, rubber bands, highlights."""
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setRenderHint(QPainter.TextAntialiasing, True)
         for p in self.panels:
@@ -817,7 +786,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         prod = catalog.get(p.product)
         GL.glUniform1i(u["u_smooth"], 1 if (self.smooth and prod.smooth and not prod.categorical) else 0)
         GL.glUniform1f(u["u_alpha"], 1.0)
-        # raw (possibly aliased) velocity: blend neighbours on the Nyquist circle
         fold = p.product in ("VEL", "SRV", "L3S") and not img.extra.get("dealiased") and img.nyquist
         GL.glUniform1f(u["u_nyq"], float(img.nyquist) if fold else 0.0)
         GL.glBindVertexArray(vao)
@@ -844,7 +812,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
 
     # ------------------------------------------------------------------ overlays (QPainter)
     def _sprite(self, text, color, font):
-        """Text with a dark halo, rendered once and reused as an image (far cheaper than 5 drawText calls)."""
         dpr = self.devicePixelRatioF()
         key = (text, color.rgba(), font.key(), dpr)
         spr = self._sprites.get(key)
@@ -896,8 +863,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         return img
 
     def _paint_overlays(self, painter, p, vt):
-        # every layer starts from a clean pen and brush: a brush left over by one (the city dots) used to fill
-        # the next one's outlines (a mesoscale discussion drawn as a solid grey block)
         def layer(fn, *args):
             painter.save()
             painter.setBrush(Qt.NoBrush)
@@ -906,7 +871,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
             finally:
                 painter.restore()
         if self.mode == "models":
-            # model maps: isolines and barbs, towns, and the measuring line – none of the radar's layers
             if self.model_layer is not None:
                 layer(self.model_layer.paint, painter, vt, p, self)
             if self.show_cities:
@@ -963,14 +927,12 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         return out
 
     def _chrome_rects(self, r):
-        """Screen areas covered by the panel header and colour bar (city labels keep out of them)."""
         out = [QRectF(r.left(), r.top(), self._header_w + 10, 32)]
         if self.show_legend:
             out.append(QRectF(r.left(), r.bottom() - LEGEND_H - 8, r.width(), LEGEND_H + 8))
         return out
 
     def _city_layout(self, vt):
-        """Label placement for the current view; shared by all panels of the same size."""
         r = vt.rect
         key = (round(r.width()), round(r.height()), self.cx, self.cy, self.scale, self.show_sites,
                self.show_tdwr, self.show_legend, round(self._header_w), self.font_city.key(), self.font_site.key())
@@ -1004,7 +966,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
                     continue
                 if not big and any(dot.intersects(o) for o in occupied[:n_fixed]):
                     continue
-                # try right, left, below, above the dot (big cities get every option)
                 cands = [(sx + 5, sy + 4), (sx - 5 - w, sy + 4)]
                 if big:
                     cands += [(sx - w / 2, sy + 4 + h), (sx - w / 2, sy - 6)]
@@ -1103,7 +1064,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
                 if h is not None:
                     self._track_drag = h
                 elif self.track is not None:
-                    # click somewhere else: move the storm there, keep its motion
                     ax, ay = self.track["a"]
                     bx, by = self.track["b"]
                     self.set_track((x, y), (bx + x - ax, by + y - ay))
@@ -1173,7 +1133,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
             self._hover_site = sid
             self.update()
         tol = 8.0 / self.scale
-        # a pointing hand over anything a click opens: radar sites, warning outlines, reports, chasers…
         hand = bool(sid)
         if not hand and pan and self.clickable_fn is not None:
             try:
@@ -1236,7 +1195,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
                     self.persistent_lines = [l for l in self.persistent_lines if l[0] != "xsection"]
                     self.persistent_lines.append(("xsection", x0, y0, x1, y1, QColor(255, 220, 60)))
                 elif tool == "measure":
-                    # the measurement stays on the map until the next one (or Esc)
                     self.persistent_lines = [l for l in self.persistent_lines if l[0] != "measure"]
                     self.persistent_lines.append(("measure", x0, y0, x1, y1, QColor(255, 255, 255)))
                 self.lineDrawn.emit(tool, x0, y0, x1, y1)
@@ -1260,7 +1218,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         new_scale = max(0.02, min(400.0, self.scale * factor))
         if x is not None:
             vt = self.transform(self.panels[i])
-            # keep the world point under the cursor fixed
             self.cx = x - (pos.x() - vt.ox) / new_scale
             self.cy = y + (pos.y() - vt.oy) / new_scale
         self.scale = new_scale
@@ -1292,7 +1249,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
 
     # ------------------------------------------------------------------ readout helpers
     def describe_point(self, x, y):
-        """(lat, lon, dist_str, az, beam_height_str) for a world point."""
         lat, lon = self.world_to_latlon(x, y)
         az, s = az_range(x, y)
         unit = {"nm": 1.852, "km": 1.0, "mi": 1.609344}[self.distance_units]
@@ -1303,7 +1259,6 @@ class RadarView(MapToolsMixin, MapChromeMixin, MapHoverMixin, QOpenGLWindow):
         self.update()
 
     def grab_fresh(self):
-        """The view drawn from scratch right now (never the cached scene, which can lag a frame behind)."""
         self._scene_dirty = True
         self._cache_valid = False
         self._grabbing = True                   # (no hover box in saved images)

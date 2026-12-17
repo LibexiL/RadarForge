@@ -1,10 +1,3 @@
-"""GOES satellite imagery (infrared, visible, water vapour) under the radar.
-
-The Iowa Environmental Mesonet keeps the latest CONUS image of each channel as a PNG with a
-world file in the satellite's fixed-grid projection:
-  https://mesonet.agron.iastate.edu/data/gis/images/GOES/conus/channelNN/GOES-19_CNN.png (+ .wld, .json)
-It is reprojected here onto the radar-centred map (GOES-R fixed-grid formulas).
-"""
 from __future__ import annotations
 
 import io
@@ -24,11 +17,9 @@ SAT_LON = {"GOES-19": -75.0, "GOES-18": -137.0}
 PERSPECTIVE_H = 35786023.0
 HALF_KM = 900.0
 GRID_N = 900
-# CONUS sector edges (scan-angle radians: x west, x east, y north, y south), used if the world file can't be read
 SECTOR_EDGES = {"GOES-19": (-0.101332, 0.038612, 0.128212, 0.044268),
                 "GOES-18": (-0.069986, 0.069986, 0.128212, 0.044268)}
 
-# infrared enhancement (input 0-255 grey, bright = cold cloud tops)
 IR_STOPS = [(0.0, (0, 0, 0, 255)), (0.55, (175, 175, 175, 255)), (0.70, (235, 235, 235, 255)),
             (0.74, (0, 120, 255, 255)), (0.80, (0, 230, 120, 255)), (0.86, (255, 240, 0, 255)),
             (0.91, (255, 120, 0, 255)), (0.95, (230, 0, 0, 255)), (1.0, (255, 255, 255, 255))]
@@ -48,7 +39,6 @@ def urls(sat: str, channel: int, sector: str = "conus") -> dict:
 
 
 def covers(im, wld, lon0, lat, lon, sat) -> bool:
-    """Whether a picture (with its scan-angle world file) shows a point."""
     w, h = im.size
     sw = scan_world(wld, w, h, sat)
     x, y, vis = georaster.geos_forward(lat, lon, lon0)
@@ -64,7 +54,6 @@ def lon0_from_proj(proj: str, default: float) -> float:
 
 
 def scan_world(wld, w, h, sat):
-    """World file in scan-angle radians (IEM's are in projection metres)."""
     if wld is None:
         if sat not in SECTOR_EDGES:
             raise ValueError("no world file for this satellite")
@@ -77,7 +66,6 @@ def scan_world(wld, w, h, sat):
 
 
 def image_rgba(im, kind: str, enhance: bool) -> np.ndarray:
-    """(h, w, 4) uint8 from the PIL image; grey images get the channel's colour table."""
     if im.mode in ("RGB", "RGBA", "P", "PA"):
         rgba = np.asarray(im.convert("RGBA")).copy()
         black = (rgba[..., 0] == 0) & (rgba[..., 1] == 0) & (rgba[..., 2] == 0)
@@ -140,7 +128,6 @@ def fetch_image(sat, channel, sector="conus"):
 
 
 class SatelliteOverlay(BackgroundLayer):
-    """GOES imagery drawn beneath the radar (live data only: IEM keeps the latest picture)."""
     title = "Satellite"
 
     def __init__(self, settings, view, is_live, parent=None):
@@ -148,9 +135,9 @@ class SatelliteOverlay(BackgroundLayer):
         self.view = view
         self.is_live = is_live
         self.raster = None
-        self._src = None              # (sat, channel, valid, image, wld, lon0) last download
+        self._src = None
         self._attempted = None
-        self.follow = None            # (lat, lon) a storm to follow with a mesoscale sector (Tropical panel)
+        self.follow = None
 
     def enabled(self):
         return bool(self.settings["overlays"].get("satellite", False)) and self.is_live()
@@ -177,7 +164,6 @@ class SatelliteOverlay(BackgroundLayer):
             src = self._src
             sector = "conus"
             if follow is not None:
-                # a 1-minute mesoscale sector when one is aimed at the storm, else the CONUS picture
                 for sec in ("mesoscale-1", "mesoscale-2"):
                     try:
                         im, wld, meta, valid = fetch_image(sat, channel, sec)

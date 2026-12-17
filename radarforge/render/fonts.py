@@ -1,5 +1,3 @@
-"""Fonts for text drawn on the map: the system's UI font (Segoe UI on Windows, the desktop
-font on Linux) at a given size, instead of a family name that only exists on some systems."""
 from __future__ import annotations
 
 

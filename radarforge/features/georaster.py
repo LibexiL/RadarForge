@@ -1,8 +1,3 @@
-"""Gridded data (satellite, MRMS) reprojected onto the radar-centred map.
-
-A raster is resampled once onto a square grid in the view's azimuthal equidistant
-projection (km around the radar) and kept as a QImage; painting is one scaled drawImage.
-"""
 from __future__ import annotations
 
 import numpy as np
@@ -15,7 +10,6 @@ from ..products.geometry import aeqd_inverse
 
 
 def aeqd_grid(lat0, lon0, half_km, n):
-    """lat/lon (n x n, row 0 = north) of pixel centres covering [-half, half] km around lat0/lon0."""
     step = 2.0 * half_km / n
     c = -half_km + step * (np.arange(n) + 0.5)
     x, y = np.meshgrid(c, c[::-1])
@@ -25,13 +19,11 @@ def aeqd_grid(lat0, lon0, half_km, n):
 # --------------------------------------------------------------------------- GOES fixed grid
 GOES_REQ = 6378137.0
 GOES_RPOL = 6356752.31414
-GOES_H = 42164160.0                      # from the earth's centre (perspective height + req)
+GOES_H = 42164160.0
 GOES_E = 0.0818191910435
 
 
 def geos_forward(lat, lon, lon0, sweep="x"):
-    """Scan angles (radians) of lat/lon seen from a geostationary satellite over lon0, and a
-    visibility mask. GOES-R product user guide, section 4.2.8."""
     phi = np.radians(np.asarray(lat, np.float64))
     lam = np.radians(np.asarray(lon, np.float64) - lon0)
     phic = np.arctan((GOES_RPOL ** 2 / GOES_REQ ** 2) * np.tan(phi))
@@ -50,7 +42,6 @@ def geos_forward(lat, lon, lon0, sweep="x"):
 
 
 def parse_world_file(text: str):
-    """(A, D, B, E, C, F) from a .wld file: x = A*col + B*row + C, y = D*col + E*row + F (pixel centres)."""
     nums = [float(v) for v in text.replace(",", " ").split()[:6]]
     if len(nums) < 6 or nums[0] == 0 or nums[3] == 0:
         raise ValueError("bad world file")
@@ -58,7 +49,6 @@ def parse_world_file(text: str):
 
 
 def world_pixels(wld, x, y):
-    """Fractional (row, col) of map coordinates x, y for an axis-aligned world file."""
     A, D, B, E, C, F = wld
     if abs(B) > 1e-12 or abs(D) > 1e-12:
         det = A * E - B * D
@@ -73,7 +63,6 @@ def world_pixels(wld, x, y):
 
 
 def ramp(stops, n=256):
-    """A lookup table (n, 4) uint8 from [(position 0..1, (r, g, b, a)), ...]."""
     pos = np.array([s[0] for s in stops], float)
     col = np.array([s[1] for s in stops], float)
     t = np.linspace(0, 1, n)
@@ -81,8 +70,6 @@ def ramp(stops, n=256):
 
 
 def colorize(values, stops):
-    """RGBA uint8 for values from [(value, (r, g, b, a)), ...] stops (ascending), linear between them.
-    Values below the first stop, and NaN, are transparent; above the last get its colour."""
     v = np.asarray(values, np.float32)
     lv = np.array([s[0] for s in stops], np.float32)
     cols = np.array([s[1] for s in stops], np.float32)
@@ -107,11 +94,11 @@ class Raster:
     def __init__(self, image: QImage, half_km: float, center: tuple, time=None, label="", values=None):
         self.image = image
         self.half_km = half_km
-        self.center = center          # (lat0, lon0) it was projected for
+        self.center = center
         self.time = time
         self.label = label
-        self.values = values          # (n, n) float grid behind the image (for read-outs), optional
-        self.pkey = self.fkey = self.kind = None     # product key, source file and kind (set by the layer)
+        self.values = values
+        self.pkey = self.fkey = self.kind = None
 
     def paint(self, painter, vt, opacity=1.0, smooth=True):
         h = self.half_km
@@ -124,7 +111,6 @@ class Raster:
         painter.restore()
 
     def value_at(self, x, y):
-        """The grid value under world point x, y (km), or None."""
         if self.values is None:
             return None
         n = self.values.shape[0]

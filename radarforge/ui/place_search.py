@@ -1,4 +1,3 @@
-"""The place search box (top right, Ctrl+F): towns as you type, OpenStreetMap search on Enter."""
 from __future__ import annotations
 
 import threading
@@ -9,7 +8,7 @@ from PySide6.QtWidgets import QCompleter, QLineEdit
 
 from ..features import places
 
-ROLE_PLACE = Qt.UserRole + 1          # the place dict ("online" row: {"online": True})
+ROLE_PLACE = Qt.UserRole + 1
 ROLE_INSERT = Qt.UserRole + 2         # what goes into the box when a row is chosen
 
 
@@ -18,18 +17,18 @@ class _Relay(QObject):
 
 
 class PlaceSearch(QLineEdit):
-    placeChosen = Signal(object)      # a place dict (see features.places)
+    placeChosen = Signal(object)
     cleared = Signal()
 
     def __init__(self, local: places.LocalPlaces, near_fn=None, parent=None):
         super().__init__(parent)
         self.local = local
-        self.near_fn = near_fn        # () -> (lat, lon) the map is showing (online results near it first)
+        self.near_fn = near_fn
         self.setPlaceholderText("Search places  (Ctrl+F)")
         self.setToolTip("Find a town, road, address or landmark.\nTowns appear as you type; press Enter to search "
                         "OpenStreetMap for anything else.\nYou can also type coordinates (35.22, -97.44).")
         self.setClearButtonEnabled(True)
-        self.setMinimumWidth(120)           # (shrinks in a narrow window rather than falling off the bar)
+        self.setMinimumWidth(120)
         self.setMaximumWidth(260)
         from PySide6.QtWidgets import QSizePolicy
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
@@ -51,8 +50,6 @@ class PlaceSearch(QLineEdit):
         self._just_chosen = False
         self.textEdited.connect(lambda _t: self._timer.start())
         self.textChanged.connect(self._text_changed)
-        # (Qt hands Enter to the box before it reports the list row chosen with it: wait one turn of the
-        # event loop, so a chosen row wins over "search online")
         self.returnPressed.connect(lambda: QTimer.singleShot(0, self._enter))
 
     # ------------------------------------------------------------------ rows
@@ -107,11 +104,10 @@ class PlaceSearch(QLineEdit):
             self.search_online(self.text().strip())
         else:
             QTimer.singleShot(0, lambda: (self.setText(place["label"]), self.setCursorPosition(0)))  # (after the
-            # completer's own insert; the start of a long name shows)
             self.placeChosen.emit(place)
 
     def _enter(self):
-        if self._just_chosen:                  # (Enter on a row in the list already handled it)
+        if self._just_chosen:
             return
         text = self.text().strip()
         ll = places.parse_coords(text)
@@ -159,7 +155,7 @@ class PlaceSearch(QLineEdit):
 
     def _text_changed(self, text):
         if not text:
-            self._req += 1                     # a search still running no longer shows up
+            self._req += 1
             self.comp.popup().hide()
             self.cleared.emit()
 

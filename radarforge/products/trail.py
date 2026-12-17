@@ -1,6 +1,3 @@
-"""Max-value trail (the Σ toolbar button): each panel shows the most extreme value seen at every gate
-across the loaded frames up to the one shown – a hail swath from reflectivity or MESH, a rotation track
-from azimuthal shear, a debris trail from CC (its minimum), the strongest winds from velocity."""
 from __future__ import annotations
 
 import dataclasses
@@ -13,11 +10,10 @@ from . import catalog
 from .geometry import ground_range, slant_range
 
 MIN_IDS = {"CC", "L3C"}                                           # low values are the interesting ones
-ABS_IDS = {"VEL", "SRV", "DVEL", "L3G", "L3S", "DIV"}             # strongest either way (keeps the sign)
+ABS_IDS = {"VEL", "SRV", "DVEL", "L3G", "L3S", "DIV"}
 
 
 def rule_for(pid: str):
-    """'max', 'min', 'absmax', or None where a trail makes no sense (categories like HCA)."""
     p = catalog.get(pid)
     if p.categorical:
         return None
@@ -29,7 +25,6 @@ def rule_for(pid: str):
 
 
 def resample(src, target) -> np.ndarray:
-    """src's values at target's gates (nearest radial and gate), NaN where src has no data."""
     nt, gt = target.values.shape
     if len(src.az) == 0 or src.values.size == 0:
         return np.full((nt, gt), np.nan, np.float32)
@@ -39,7 +34,7 @@ def resample(src, target) -> np.ndarray:
     dj = np.abs((src.az[j] - target.az + 180) % 360 - 180)
     rows = np.where(di <= dj, i, j)
     width = np.maximum(np.abs((src.az_hi - src.az_lo + 180) % 360 - 180), 0.5)
-    ok_r = np.minimum(di, dj) <= width[rows]                         # no radial there (sector scans, gaps)
+    ok_r = np.minimum(di, dj) <= width[rows]
     r = target.first_gate + target.gate_spacing * np.arange(gt)
     if target.ground_range != src.ground_range:                      # convert target range to src's kind
         r = ground_range(r, target.elevation) if src.ground_range else slant_range(r, src.elevation)
@@ -53,7 +48,6 @@ def resample(src, target) -> np.ndarray:
 
 
 def combine(target, sources: list, rule: str):
-    """A copy of `target` whose values are the trail over target + sources (sources: older images)."""
     base = np.asarray(target.values, np.float32)
     rf = np.isinf(base)
     out = np.where(rf, np.nan, base)

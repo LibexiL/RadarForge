@@ -1,4 +1,3 @@
-"""Small captions in each panel's top-right corner naming the data layers shown (and their times)."""
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, Qt

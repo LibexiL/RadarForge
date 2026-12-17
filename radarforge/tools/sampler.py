@@ -1,11 +1,10 @@
-"""Sample a radar volume (all tilts of one product) at arbitrary 3-D points."""
 from __future__ import annotations
 
 import numpy as np
 
 from ..products.geometry import az_range, point_to_beam
 
-BEAM_HALF = 0.5   # degrees (NEXRAD beamwidth ~0.95 deg)
+BEAM_HALF = 0.5
 
 
 def _lookup(img, az, r):
@@ -29,10 +28,6 @@ def _lookup(img, az, r):
 
 
 def sample_volume(tilt_images, x, y, z_km_agl, smooth=True):
-    """Values at points (x, y km from radar; z km above antenna).
-
-    tilt_images: [(elevation, SweepImage)] (any order)
-    """
     if not tilt_images:
         return np.full(np.shape(x), np.nan, np.float32)
     tilt_images = sorted(tilt_images, key=lambda t: t[0])
@@ -56,7 +51,6 @@ def sample_volume(tilt_images, x, y, z_km_agl, smooth=True):
         if m.any():
             out[m] = tilt_vals(t, m)
     if smooth:
-        # fill gaps between adjacent tilts by linear interpolation in elevation
         gap = ~np.isfinite(out) & (theta > els[0]) & (theta < els[-1])
         if gap.any():
             lo_i = np.clip(np.searchsorted(els, theta) - 1, 0, len(els) - 2)

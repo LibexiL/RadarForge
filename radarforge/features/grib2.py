@@ -1,10 +1,3 @@
-"""A small GRIB2 reader: enough for NOAA MRMS grids and the NCEP weather models (HRRR, NAM, RAP, GFS).
-
-Grids: regular latitude/longitude (template 3.0) and Lambert conformal (3.30).
-Packing: simple (5.0), complex (5.2), complex with spatial differencing (5.3), PNG (5.41) and
-JPEG 2000 (5.40, when Pillow can read it); with or without a bitmap.
-No eccodes needed, so the packaged app stays small.
-"""
 from __future__ import annotations
 
 import gzip
@@ -24,14 +17,14 @@ class GribError(ValueError):
 # --------------------------------------------------------------------------- grids
 @dataclass
 class GribGrid:
-    values: np.ndarray            # float32 (nj, ni), row 0 = first row in the file; NaN where there is no data
+    values: np.ndarray
     ni: int
     nj: int
-    la1: float                    # first grid point (degrees, longitude in -180..180)
+    la1: float
     lo1: float
     la2: float = 0.0
     lo2: float = 0.0
-    di: float = 0.0               # lat/lon grids: degrees (always positive)
+    di: float = 0.0
     dj: float = 0.0
     scan: int = 0
     ref_time: datetime | None = None
@@ -39,17 +32,15 @@ class GribGrid:
     category: int = 0
     number: int = 0
     extra: dict = field(default_factory=dict)
-    lcc: dict | None = None       # Lambert conformal: n, F, rho0, lov, R, x1, y1, dx, dy (metres)
+    lcc: dict | None = None
     valid_time: datetime | None = None
 
     # ---------------------------------------------------------------- lat/lon grids
     def lat_of_row(self, j):
-        """Latitude of row j (lat/lon grids; respects the scanning direction)."""
         step = self.dj if self.scan & 0x40 else -self.dj
         return self.la1 + step * np.asarray(j)
 
     def index(self, lat, lon):
-        """(row, col) float indices of lat/lon points."""
         if self.lcc is not None:
             x, y = lcc_forward(self.lcc, lat, lon)
             col = (x - self.lcc["x1"]) / self.lcc["dx"]
@@ -61,14 +52,13 @@ class GribGrid:
             return row, col
         lat = np.asarray(lat, np.float64)
         lon = (np.asarray(lon, np.float64) - self.lo1 + 540.0) % 360.0 - 180.0   # east of lo1, wrapped
-        if self.ni * self.di >= 359.0:        # a global grid: -180..180 east of lo1 -> 0..360
+        if self.ni * self.di >= 359.0:
             lon = np.where(lon < 0, lon + 360.0, lon)
         col = -lon / self.di if self.scan & 0x80 else lon / self.di
         row = (lat - self.la1) / self.dj if self.scan & 0x40 else (self.la1 - lat) / self.dj
         return row, col
 
     def sample(self, lat, lon, bilinear=False):
-        """Grid values at lat/lon (NaN outside the grid). Nearest neighbour, or bilinear for smooth fields."""
         row, col = self.index(lat, lon)
         global_ll = self.lcc is None and self.ni * self.di >= 359.0
         if not bilinear:
@@ -91,7 +81,6 @@ class GribGrid:
         v = self.values
         a, b, c, d = v[r0, c0], v[r0, c1], v[r0 + 1, c0], v[r0 + 1, c1]
         val = (a * (1 - fc) + b * fc) * (1 - fr) + (c * (1 - fc) + d * fc) * fr
-        # next to missing data: fall back to the nearest point
         bad = ~np.isfinite(val)
         if bad.any():
             near = np.where(fr[bad] < 0.5, np.where(fc[bad] < 0.5, a[bad], b[bad]),
@@ -101,7 +90,6 @@ class GribGrid:
         return out
 
     def latlon(self, rows, cols):
-        """lat/lon of (float) grid indices: the inverse of index()."""
         rows = np.asarray(rows, np.float64)
         cols = np.asarray(cols, np.float64)
         if self.lcc is not None:
@@ -114,7 +102,6 @@ class GribGrid:
         return lat, (lon + 540.0) % 360.0 - 180.0
 
     def bounds(self):
-        """(lat_min, lat_max, lon_min, lon_max) of the grid's edge (approximate for Lambert grids)."""
         j = np.r_[np.zeros(self.ni), np.full(self.ni, self.nj - 1), np.arange(self.nj), np.arange(self.nj)]
         i = np.r_[np.arange(self.ni), np.arange(self.ni), np.zeros(self.nj), np.full(self.nj, self.ni - 1)]
         lat, lon = self.latlon(j, i)
@@ -134,7 +121,6 @@ def lcc_params(latin1, latin2, lov, R):
 
 
 def lcc_forward(p, lat, lon):
-    """Metres east / north on the cone (origin: the pole's projection)."""
     lat = np.radians(np.clip(np.asarray(lat, np.float64), -89.9, 89.9))
     dlon = np.radians((np.asarray(lon, np.float64) - p["lov"] + 540.0) % 360.0 - 180.0)
     n = p["n"]
@@ -179,7 +165,6 @@ def _unpack_bits(data: bytes, nbits: int, count: int) -> np.ndarray:
 
 
 def _read_bits(buf: np.ndarray, offsets: np.ndarray, widths: np.ndarray) -> np.ndarray:
-    """Unsigned integers of `widths` bits (0..32) starting at bit `offsets` of buf (big-endian)."""
     out = np.zeros(offsets.shape, np.uint32)
     if offsets.size == 0:
         return out
@@ -188,7 +173,7 @@ def _read_bits(buf: np.ndarray, offsets: np.ndarray, widths: np.ndarray) -> np.n
     if byte.size and int(byte.max()) + 5 > pad.size:
         raise GribError("packed data is shorter than expected")
     word = np.zeros(offsets.shape, np.uint64)
-    for k in range(5):                           # 40 bits: enough for 32 bits at any bit position
+    for k in range(5):
         word = (word << np.uint64(8)) | pad[byte + k].astype(np.uint64)
     shift = (40 - (offsets & 7) - widths).astype(np.uint64)
     mask = ((np.uint64(1) << widths.astype(np.uint64)) - np.uint64(1))
@@ -199,9 +184,6 @@ def _read_bits(buf: np.ndarray, offsets: np.ndarray, widths: np.ndarray) -> np.n
 
 
 def _read_bits_fast(buf: np.ndarray, offsets: np.ndarray, widths, max_width: int) -> np.ndarray:
-    """_read_bits for widths up to 25 bits: each value sits inside the 4 bytes starting at its first byte, so
-    one overlapping big-endian 32-bit view of the buffer and one lookup per value do it (instead of five
-    byte lookups and 64-bit shifts). [widths] may be one number for all."""
     if offsets.size == 0:
         return np.zeros(0, np.uint32)
     pad = np.concatenate([buf, np.zeros(4, np.uint8)])
@@ -230,7 +212,7 @@ def _image_values(data: bytes, nbits: int) -> np.ndarray:
     im = Image.open(io.BytesIO(data))
     im.load()
     a = np.asarray(im)
-    if a.ndim == 3:                     # 24 / 32-bit packed into RGB(A) channels
+    if a.ndim == 3:
         a = a.astype(np.uint32)
         v = np.zeros(a.shape[:2], np.uint32)
         for k in range(a.shape[2]):
@@ -240,7 +222,6 @@ def _image_values(data: bytes, nbits: int) -> np.ndarray:
 
 
 def _complex_unpack(drs: dict, data: bytes, nvals: int):
-    """Templates 5.2 / 5.3: returns (int64 values, missing mask) before scaling."""
     buf = np.frombuffer(data, np.uint8)
     ng = drs["ng"]
     pos_bits = 0
@@ -272,12 +253,9 @@ def _complex_unpack(drs: dict, data: bytes, nvals: int):
         lens[-1] = drs["gl_last"]
     if int(lens.sum()) != nvals:
         raise GribError(f"complex packing: group lengths add up to {int(lens.sum())}, not {nvals}")
-    # value i of group g starts at bit: start of g + (i - first of g) * width of g
-    #                                 = (start of g - first of g * width of g) + i * width of g
     gstart_bits = pos_bits + np.concatenate([[0], np.cumsum(lens * widths)[:-1]])
     first = np.concatenate([[0], np.cumsum(lens)[:-1]])
     maxw = int(widths.max()) if ng else 0
-    # bit offsets fit 32 bits for anything under 256 MB of packed data (all model fields): half the memory
     it = np.int32 if buf.size < (1 << 28) and maxw <= 25 else np.int64
     w = np.repeat(widths.astype(it), lens)
     offs = np.repeat((gstart_bits - first * widths).astype(it), lens)
@@ -303,7 +281,6 @@ def _complex_unpack(drs: dict, data: bytes, nvals: int):
     vals += gref
     del gref
     if drs["tmpl"] == 3 and drs["order"] > 0 and not missing.any() and vals.size > 2:
-        # (the usual case: nothing missing) undo the differencing in place, without copies
         if drs["order"] == 1:
             vals[1:] += minsd
             vals[0] = ival1
@@ -342,7 +319,6 @@ def _complex_unpack(drs: dict, data: bytes, nvals: int):
 
 # --------------------------------------------------------------------------- messages
 def messages(raw: bytes):
-    """Yields each GRIB2 message (bytes) of a file or byte range (gzip-compressed is fine too)."""
     if raw[:2] == b"\x1f\x8b":
         raw = gzip.decompress(raw)
     pos = 0
@@ -364,7 +340,6 @@ def decode_all(raw: bytes) -> list:
 
 
 def decode(raw: bytes) -> GribGrid:
-    """Decode the first field of a GRIB2 file (gzip-compressed is fine too)."""
     if raw[:2] == b"\x1f\x8b":
         raw = gzip.decompress(raw)
     start = raw.find(b"GRIB")
@@ -435,7 +410,7 @@ def decode(raw: bytes) -> GribGrid:
         if packed.size < nvals:
             raise GribError("image smaller than the field")
         packed = packed[:nvals].astype(np.float32)
-    vals = packed                                    # float32 throughout: MRMS grids have 24 million points
+    vals = packed
     if drs["E"]:
         vals *= np.float32(2.0 ** drs["E"])
     vals += np.float32(drs["R"])
@@ -453,14 +428,13 @@ def decode(raw: bytes) -> GribGrid:
     vals = vals.reshape(grid["nj"], grid["ni"])
     if grid["scan"] & 0x20:
         raise GribError("column-major grids are not supported")
-    if grid["scan"] & 0x10:              # boustrophedonic rows: every other row runs backwards
+    if grid["scan"] & 0x10:
         vals[1::2] = vals[1::2, ::-1].copy()
     return GribGrid(values=vals, ref_time=ref_time, valid_time=valid, discipline=discipline, category=cat,
                     number=num, **grid)
 
 
 def _earth_radius(sec, off):
-    """Earth radius (m) from the shape-of-the-earth octets at `off` (spheres; ellipsoids -> mean radius)."""
     shape = sec[off]
     if shape == 0:
         return 6367470.0
@@ -471,7 +445,7 @@ def _earth_radius(sec, off):
         return 6371229.0
     if shape == 8:
         return 6371200.0
-    return 6371229.0                     # WGS84 / GRS80 and the like: close enough at these scales
+    return 6371229.0
 
 
 def _grid(sec):

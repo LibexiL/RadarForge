@@ -1,4 +1,3 @@
-"""Radar beam geometry (4/3 effective earth radius model)."""
 from __future__ import annotations
 
 import numpy as np
@@ -8,7 +7,6 @@ AE = EARTH_R * 4.0 / 3.0          # effective earth radius (km)
 
 
 def beam_height(r_km, elev_deg):
-    """Height of beam centre above the antenna (km)."""
     r = np.asarray(r_km, np.float64)
     th = np.radians(elev_deg)
     return np.sqrt(r * r + AE * AE + 2.0 * r * AE * np.sin(th)) - AE
@@ -22,14 +20,12 @@ def ground_range(r_km, elev_deg):
 
 
 def slant_range(s_km, elev_deg):
-    """Slant range of the beam at ground distance s (km)."""
     phi = np.asarray(s_km, np.float64) / AE
     th = np.radians(elev_deg)
     return AE * np.sin(phi) / np.cos(th + phi)
 
 
 def point_to_beam(s_km, z_km):
-    """(elevation deg, slant range km) of a point at ground distance s, height z above antenna."""
     phi = np.asarray(s_km, np.float64) / AE
     rad = AE + np.asarray(z_km, np.float64)
     x = rad * np.sin(phi)
@@ -44,7 +40,6 @@ def fold(d, nyq):
 
 
 # --------------------------------------------------------------------------- #
-# Azimuthal equidistant projection centred on the radar (km)
 # --------------------------------------------------------------------------- #
 def aeqd_forward(lat, lon, lat0, lon0):
     lat = np.radians(np.asarray(lat, np.float64))
@@ -75,5 +70,4 @@ def aeqd_inverse(x, y, lat0, lon0):
 
 
 def az_range(x, y):
-    """Azimuth (deg clockwise from north) and ground distance (km) from radar."""
     return (np.degrees(np.arctan2(x, y)) + 360.0) % 360.0, np.hypot(x, y)

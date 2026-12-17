@@ -1,4 +1,3 @@
-"""Getting started: a one-page tour for new users (shown once on a fresh install, and from Help)."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt

@@ -1,10 +1,3 @@
-"""Sun and sky for the realistic 3-D view (no Qt / OpenGL here).
-
-* sun_position: where the sun was at the scan time, seen from the radar (good to a fraction of a degree).
-* Sky: a small single-scattering sky (Rayleigh + haze) - the same formula as the shader's - giving the sunlight
-  colour and the sky's ambient light for any sun height, so a low sun lights the storm orange and a high one white.
-* noise_volume: a tileable 3-D noise texture that gives cloud edges their billows.
-"""
 from __future__ import annotations
 
 import math
@@ -12,15 +5,13 @@ from datetime import datetime, timezone
 
 import numpy as np
 
-# vertical optical depths: Rayleigh at roughly 680 / 550 / 440 nm, and the haze (Mie) part per visibility
 TAU_R = np.array([0.043, 0.098, 0.24])
-E0 = 18.0                     # sky brightness scale (the shader uses the same)
+E0 = 18.0
 E_SUN = 3.2                   # sunlight above the atmosphere
 NIGHT = np.array([0.0006, 0.0009, 0.0020])
 
 
 def sun_position(when: datetime, lat: float, lon: float):
-    """(azimuth from north, clockwise; elevation) in degrees for a UTC time and place."""
     if when.tzinfo is None:
         when = when.replace(tzinfo=timezone.utc)
     jd = when.timestamp() / 86400.0 + 2440587.5
@@ -37,13 +28,12 @@ def sun_position(when: datetime, lat: float, lon: float):
     el = math.asin(math.sin(la) * math.sin(dec) + math.cos(la) * math.cos(dec) * math.cos(ha))
     az = math.atan2(-math.sin(ha), math.tan(dec) * math.cos(la) - math.sin(la) * math.cos(ha))
     el_deg = math.degrees(el)
-    if el_deg > -1.0:                      # atmospheric refraction lifts a low sun a little
+    if el_deg > -1.0:
         el_deg += 1.02 / math.tan(math.radians(el_deg + 10.3 / (el_deg + 5.11))) / 60.0
     return math.degrees(az) % 360.0, el_deg
 
 
 def sun_vector(az_deg: float, el_deg: float) -> np.ndarray:
-    """Unit vector towards the sun: x east, y north, z up."""
     a, e = math.radians(az_deg), math.radians(el_deg)
     return np.array([math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e)])
 
@@ -53,12 +43,10 @@ def compass(az_deg: float) -> str:
 
 
 def haze_tau(visibility_km: float) -> float:
-    """Vertical haze optical depth for a horizontal visibility (Koschmieder, 1.2 km haze layer)."""
     return float(np.clip(3.912 / max(visibility_km, 1.0) * 1.2, 0.02, 2.0))
 
 
 def airmass(sin_el):
-    """Relative air mass for a sine of elevation (Kasten & Young, kept finite at and below the horizon)."""
     s = np.asarray(sin_el, np.float64)
     el = np.degrees(np.arcsin(np.clip(s, -1.0, 1.0)))
     el = np.maximum(el, 0.0)
@@ -70,7 +58,6 @@ def _hg(mu, g):
 
 
 def sky_radiance(rd, sd, tau_m: float):
-    """Sky radiance (rgb) looking along unit vector(s) rd with the sun along sd - the shader's sky()."""
     rd = np.atleast_2d(np.asarray(rd, np.float64))
     sd = np.asarray(sd, np.float64)
     tt = TAU_R + tau_m
@@ -86,14 +73,11 @@ def sky_radiance(rd, sd, tau_m: float):
 
 
 def _daylight(sin_el):
-    """1 with the sun up, fading to 0 by 6 degrees below the horizon (twilight)."""
     x = np.clip((sin_el + 0.10) / 0.12, 0.0, 1.0)
     return x * x * (3 - 2 * x)
 
 
 class Sky:
-    """Light for a sun direction: sun colour, ambient sky light, horizon colour and a sensible exposure."""
-
     def __init__(self, sun_dir, visibility_km: float = 60.0):
         self.sun = np.asarray(sun_dir, np.float64) / max(np.linalg.norm(sun_dir), 1e-9)
         self.tau_m = haze_tau(visibility_km)
@@ -102,9 +86,8 @@ class Sky:
         ms = float(airmass(max(s, 0.0)))
         up = float(np.clip((s + 0.035) / 0.07, 0.0, 1.0))           # the disc sinking below the horizon
         self.sun_col = E_SUN * np.exp(-tt * ms) * up * up * (3 - 2 * up)
-        # ambient: average radiance of the upper hemisphere (a coarse fixed set of directions)
         dirs = _HEMI
-        w = dirs[:, 2:3]                           # (weighted towards overhead, like light falling on the ground)
+        w = dirs[:, 2:3]
         self.sky_amb = (sky_radiance(dirs, self.sun, self.tau_m) * w).sum(axis=0) / w.sum()
         h = np.array([self.sun[0], self.sun[1], 0.0])
         h = h / max(np.linalg.norm(h), 1e-9) if np.linalg.norm(h) > 1e-6 else np.array([1.0, 0, 0])
@@ -123,7 +106,7 @@ class Sky:
 
 def _hemisphere(n=96):
     k = np.arange(n) + 0.5
-    z = 1 - k / n                              # (uniform in solid angle over the upper half)
+    z = 1 - k / n
     phi = k * math.pi * (3 - math.sqrt(5))
     r = np.sqrt(1 - z * z)
     return np.c_[r * np.cos(phi), r * np.sin(phi), np.maximum(z, 0.02)]
@@ -133,7 +116,6 @@ _HEMI = _hemisphere()
 
 
 def noise_volume(n: int = 64, seed: int = 11) -> np.ndarray:
-    """uint8 (n, n, n) tileable fractal noise: big soft billows plus finer detail."""
     from scipy import ndimage
     rng = np.random.default_rng(seed)
     out = np.zeros((n, n, n), np.float32)

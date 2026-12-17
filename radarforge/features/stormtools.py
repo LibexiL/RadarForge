@@ -1,8 +1,3 @@
-"""Storm helpers: automatic flags (rotation, possible debris, hail), rotation history, storm
-following and plain-language explanations of radar values ("learn mode").
-
-These are rules of thumb meant to draw the eye, not warnings: every flag says why it was raised.
-"""
 from __future__ import annotations
 
 import math
@@ -11,14 +6,13 @@ import numpy as np
 
 from ..products.geometry import ground_range, slant_range
 
-# thresholds (storage units: dBZ, m/s, 1e-3 /s, dB)
 ROT_MIN = 8.0             # azimuthal shear for a rotation flag
 ROT_STRONG = 15.0
 TDS_CC = 0.80
 TDS_REF = 35.0
 HAIL_REF = 60.0
-MAX_RANGE_KM = 150.0       # beyond this the lowest beam is too high and wide for these signatures
-MIN_RANGE_KM = 15.0        # closer in, clutter and the cone of silence make rotation / debris flags unreliable
+MAX_RANGE_KM = 150.0
+MIN_RANGE_KM = 15.0
 KIND_ORDER = ("tds", "rotation", "hail")
 KTS = 1.943844
 L3_ALIAS = {"L3B": "REF", "L3G": "VEL", "L3S": "SRV", "L3C": "CC", "L3X": "ZDR", "L3K": "KDP", "DVEL": "VEL"}
@@ -26,13 +20,11 @@ L3_ALIAS = {"L3B": "REF", "L3G": "VEL", "L3S": "SRV", "L3C": "CC", "L3X": "ZDR",
 
 # --------------------------------------------------------------------------- geometry
 def gate_ground_km(img) -> np.ndarray:
-    """Ground distance (km) of each gate centre."""
     r = img.first_gate + img.gate_spacing * np.arange(img.values.shape[1])
     return r if img.ground_range else ground_range(r, img.elevation)
 
 
 def gate_xy(img, rows=None, cols=None):
-    """x, y (km) of gate centres (all, or the given row/column index arrays)."""
     s = gate_ground_km(img)
     if rows is None:
         a = np.radians(img.az)[:, None]
@@ -42,7 +34,6 @@ def gate_xy(img, rows=None, cols=None):
 
 
 def sample_at(img, az_deg, s_km):
-    """Nearest-gate values of an image at azimuths / ground ranges (arrays); NaN outside."""
     az_deg = np.asarray(az_deg, np.float64)
     s_km = np.asarray(s_km, np.float64)
     n = len(img.az)
@@ -64,7 +55,6 @@ def sample_at(img, az_deg, s_km):
 
 
 def window(img, x, y, radius_km):
-    """(values, gx, gy) of the gates within radius_km of x, y."""
     s0 = math.hypot(x, y)
     az0 = math.degrees(math.atan2(x, y)) % 360
     s = gate_ground_km(img)
@@ -86,7 +76,6 @@ def window(img, x, y, radius_km):
 
 
 def circle_stats(img, x, y, radius_km):
-    """max, min and the location of the max of the finite values near x, y (None when there are none)."""
     vals, gx, gy = window(img, x, y, radius_km)
     ok = np.isfinite(vals)
     if not ok.any():
@@ -116,7 +105,6 @@ def _merge(flags, km=5.0):
 
 
 def _group(flags, km=4.0):
-    """One marker per place: flags of different kinds within km are combined (most serious kind first)."""
     flags = sorted(flags, key=lambda f: (KIND_ORDER.index(f["kind"]), -f["score"]))
     out = []
     for f in flags:
@@ -131,8 +119,6 @@ def _group(flags, km=4.0):
 
 
 def detect(ref, azsh=None, cc=None, zdr=None, max_range=MAX_RANGE_KM, min_range=MIN_RANGE_KM) -> list:
-    """Flags from the lowest tilt: dicts with kind (the most serious: tds / rotation / hail), kinds (all
-    found at that spot), x, y (km), score and text."""
     flags = []
     if ref is None:
         return flags
@@ -217,7 +203,6 @@ def detect(ref, azsh=None, cc=None, zdr=None, max_range=MAX_RANGE_KM, min_range=
 
 # --------------------------------------------------------------------------- rotation history
 def rotation_point(azsh, vel, x, y, radius_km=5.0):
-    """(max azimuthal shear 1e-3/s, rotational velocity kt, x, y of the shear max) near a point."""
     sh = circle_stats(azsh, x, y, radius_km) if azsh is not None else None
     vr = None
     if vel is not None:
@@ -230,7 +215,6 @@ def rotation_point(azsh, vel, x, y, radius_km=5.0):
 
 
 def motion_xy(from_deg, kts):
-    """(dx, dy) km per minute of a storm moving FROM from_deg at kts."""
     a = math.radians((from_deg + 180.0) % 360.0)
     d = kts * 1.852 / 60.0
     return math.sin(a) * d, math.cos(a) * d
@@ -238,7 +222,6 @@ def motion_xy(from_deg, kts):
 
 # --------------------------------------------------------------------------- storm following
 def follow_step(ref, x, y, search_km=12.0, min_dbz=40.0):
-    """The reflectivity-weighted centre of the strong echo near x, y (or None)."""
     vals, gx, gy = window(ref, x, y, search_km)
     ok = np.isfinite(vals) & (vals >= min_dbz)
     if ok.sum() < 5:
@@ -273,7 +256,6 @@ PRODUCT_HELP = {
 
 
 def explain(values: dict, beam_ft=None) -> list:
-    """Plain-language notes about the values under the cursor. values: product id -> storage value."""
     v = {}
     for k, val in values.items():
         if val is None or (isinstance(val, float) and not math.isfinite(val)):

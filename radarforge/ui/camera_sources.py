@@ -1,4 +1,3 @@
-"""Where street cameras come from, and the free keys some sources need."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt

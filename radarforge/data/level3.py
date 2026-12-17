@@ -1,9 +1,3 @@
-"""NEXRAD Level III decoding (thin layer over MetPy's Level3File).
-
-Produces either a radial image (az x gates of physical values) or a list of
-graphic overlay items (storm tracks, mesocyclones, TVS, hail, melting layer).
-All positions are returned in km east/north of the radar.
-"""
 from __future__ import annotations
 
 import io
@@ -17,16 +11,12 @@ import numpy as np
 KT_TO_MS = 0.514444
 _uids = itertools.count(1)
 
-# Product-code (numeric) -> post-processing of MetPy's map_data output so that
-# every product ends up in RadarForge's canonical storage units.
-#   velocities: m/s; precipitation accumulations: inches; rates: in/hr;
-#   echo tops: kft; VIL: kg/m^2; HCA: class index (code/10)
 _SCALE_BY_CODE = {
-    56: KT_TO_MS,      # N?S storm relative mean radial velocity (kt)
-    25: KT_TO_MS,      # legacy base velocity 16 level (kt)? kept for safety
+    56: KT_TO_MS,
+    25: KT_TO_MS,
     27: KT_TO_MS,
     30: KT_TO_MS,
-    170: 0.01,         # DAA digital one-hour accumulation (0.01 in)
+    170: 0.01,
     172: 0.01,         # DTA digital storm total accumulation
     173: 0.01,         # DU3/DU6 user selectable accumulation
     174: 0.01,         # DOD one-hour difference
@@ -36,12 +26,12 @@ _SCALE_BY_CODE = {
 
 @dataclass
 class L3Radial:
-    azimuths: np.ndarray      # centre azimuth of each radial (deg)
+    azimuths: np.ndarray
     widths: np.ndarray        # width of each radial (deg)
-    values: np.ndarray        # float32 (nrad, ngates), NaN = no data
+    values: np.ndarray
     first_gate: float         # km, centre of first gate
     gate_spacing: float       # km
-    elevation: float          # deg (0 for volume / ground-range products)
+    elevation: float
     ground_range: bool = False
 
 
@@ -125,7 +115,6 @@ def _graphics(sym_block) -> list:
                 out.append(pending_track_owner)
                 continue
             if t == "Storm ID":
-                # attach id to the storm/meso/tvs at the same position if possible
                 for g in reversed(out[-6:]):
                     if g.get("x") == p["x"] and g.get("y") == p["y"] and g.get("id") is None:
                         g["id"] = p["id"]
@@ -180,7 +169,6 @@ def read_level3(data: bytes | str, awips_hint: str = "", site_hint: str = "") ->
     f = Level3File(io.BytesIO(data))
     pd = getattr(f, "prod_desc", None)
     if pd is None or getattr(pd, "prod_code", None) is None:
-        # a text message (radar status, free text): nothing to put on the map
         raise ValueError("a text message from the radar, not a map product")
     code = int(pd.prod_code)
     md = f.metadata
@@ -217,7 +205,7 @@ def read_level3(data: bytes | str, awips_hint: str = "", site_hint: str = "") ->
                 arr[i, :len(r)] = np.frombuffer(bytes(r), np.uint8) if isinstance(r, (bytes, bytearray)) \
                     else np.asarray(r)
             mapped = f.map_data(arr)
-            if isinstance(mapped, tuple):          # e.g. EET returns (values, topped flag)
+            if isinstance(mapped, tuple):
                 mapped = mapped[0]
             vals = mapped
             if np.ma.isMaskedArray(vals):
@@ -249,7 +237,6 @@ _MDA_ROW = re.compile(r"^\s*(\d+)\s+(\d+)/\s*(\d+)\s+(\d+)\s+(\S+)\s+(\d+)\s+(\d
 
 
 def _attach_mda_table(prod):
-    """MDA graphics only carry the circulation ID; the strength rank lives in the text table."""
     rows = {}
     for page in prod.text_pages:
         for line in page.splitlines():
@@ -271,11 +258,10 @@ def _attach_mda_table(prod):
 
 
 def read_level3_isolated(data: bytes | str, awips_hint: str = "", site_hint: str = "") -> Level3Product:
-    """read_level3 in a decoder process (MetPy is slow to import and parse; keep it off the UI's GIL)."""
     from .level2 import run_isolated
     try:
         prod = run_isolated(read_level3, data, awips_hint, site_hint, timeout=90, level3=True)
     except Exception:
         prod = read_level3(data, awips_hint, site_hint)
-    prod.uid = next(_uids)          # ids from the worker process aren't unique here
+    prod.uid = next(_uids)
     return prod

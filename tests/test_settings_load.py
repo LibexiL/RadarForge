@@ -1,4 +1,3 @@
-"""A settings file that's damaged or hand-edited must not crash the app: unusable values keep their defaults."""
 import json
 
 from radarforge.config import DEFAULTS, Settings
@@ -41,3 +40,13 @@ def test_not_an_object(tmp_path):
     p = tmp_path / "settings.json"
     p.write_text("[1, 2, 3]")
     assert Settings(p)["site"] == DEFAULTS["site"]
+
+
+def test_renamed_theme_is_kept(tmp_path):
+    import json
+    from radarforge import themes
+    from radarforge.config import Settings
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps({"theme": "GR Classic"}))
+    assert Settings(path=p)["theme"] == "Graphite"
+    assert themes.find("GR Classic")["name"] == "Graphite"

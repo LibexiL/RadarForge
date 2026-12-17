@@ -1,4 +1,3 @@
-"""A small one-time hint bubble (first visit to the Models view, the Layers presets…)."""
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
@@ -6,9 +5,6 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
 
 class HintBubble(QFrame):
-    """A frameless little window of its own (not a child widget): the map is a native OpenGL window, and a child
-    widget over it is hidden behind it."""
-
     def __init__(self, parent, text):
         super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
@@ -34,7 +30,6 @@ class HintBubble(QFrame):
 
 
 def show_hint(window, text):
-    """Shows [text] near the top of the map for a few seconds (once per hint: the caller remembers)."""
     b = HintBubble(window, text)
     b.adjustSize()
     w = window.width()
@@ -42,7 +37,7 @@ def show_hint(window, text):
     b.move(window.mapToGlobal(QPoint(max(8, (w - b.width()) // 2 - 120), top)))
     b.show()
     b.raise_()
-    window.installEventFilter(_Follow(window, b))       # (moves with the window, goes when it's minimised)
+    window.installEventFilter(_Follow(window, b))
     return b
 
 

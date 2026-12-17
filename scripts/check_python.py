@@ -1,4 +1,3 @@
-"""Used by the installers: exits 0 if this Python can run RadarForge, 1 if not."""
 import struct
 import sys
 

@@ -1,11 +1,3 @@
-"""Turns one radar volume (every tilt of a product) into a regular 3-D grid for the 3-D view.
-
-Each tilt is sampled at the grid's columns (bilinear in azimuth and range), which gives that tilt's value and
-beam height above every column. A grid point between two beams is interpolated linearly in height between them,
-the way a radar meteorologist reads a stack of tilts. Below the lowest beam the lowest tilt is carried down to the
-ground; above the highest beam (plus half a beamwidth) there is no data, so the cone of silence stays empty.
-Nothing here touches Qt or OpenGL.
-"""
 from __future__ import annotations
 
 import math
@@ -17,22 +9,20 @@ import numpy as np
 from ..products.geometry import az_range, beam_height, slant_range
 
 BEAMWIDTH = 0.95                 # degrees (WSR-88D)
-REF_RANGE = (-30.0, 85.0)        # dBZ: how the outline (context) grid is normalised
+REF_RANGE = (-30.0, 85.0)
 
 
 @dataclass(frozen=True)
 class Rule:
-    """How a product is shown in 3-D. Values are in the product's storage units (dBZ, m/s, ...)."""
-    direction: int               # +1 high values stand out, -1 low values (CC), 0 both signs (velocity)
-    threshold: float             # volume style: anything weaker is clear
+    direction: int
+    threshold: float
     full: float                  # ... and from here on it is at full density
-    levels: tuple                # surfaces style: default levels, outermost first
-    floor: float                 # value used where there is no echo
-    mask_dbz: float | None = None    # hide it where reflectivity is weaker (dual-pol is noise in weak echo)
-    smooth: float = 0.6          # Gaussian smoothing (grid cells)
+    levels: tuple
+    floor: float
+    mask_dbz: float | None = None
+    smooth: float = 0.6
 
     def interest(self, v, threshold=None):
-        """0 at the threshold, 1 at 'full', negative below: how strongly a value stands out."""
         thr = self.threshold if threshold is None else threshold
         span = self.full - self.threshold
         v = np.asarray(v, np.float64)
@@ -43,7 +33,6 @@ class Rule:
         return (np.abs(v) - abs(thr)) / span
 
     def inside_side(self, level: float) -> float:
-        """+1 if values above [level] are inside its surface, -1 if values below are."""
         if self.direction > 0:
             return 1.0
         if self.direction < 0:
@@ -63,7 +52,7 @@ RULES = {
 }
 PRODUCTS = tuple(RULES)
 
-DETAIL = {   # smallest grid cell (km), most columns across the box, vertical spacing (km)
+DETAIL = {
     "fast": (0.5, 128, 0.5),
     "normal": (0.25, 200, 0.25),
     "high": (0.15, 320, 0.2),
@@ -72,10 +61,10 @@ DETAIL = {   # smallest grid cell (km), most columns across the box, vertical sp
 
 @dataclass
 class Grid3D:
-    values: np.ndarray           # float16 (nz, ny, nx) storage units; rule.floor where there's nothing
-    context: np.ndarray | None   # float16 reflectivity (dBZ) on the same grid (the outline), None for REF itself
-    base: np.ndarray             # float32 (ny, nx) lowest tilt, NaN where no echo (the floor map)
-    box: tuple                   # x0, y0, x1, y1: km east / north of the radar
+    values: np.ndarray
+    context: np.ndarray | None
+    base: np.ndarray
+    box: tuple
     top: float                   # km above the radar
     pid: str
     elevations: tuple = ()
@@ -96,7 +85,6 @@ class Grid3D:
 
 
 def plan(box, top_km: float, detail: str = "normal"):
-    """Grid axes for a box: (xs, ys, zs) in km (zs above the radar)."""
     x0, y0, x1, y1 = box
     w, h = max(x1 - x0, 0.5), max(y1 - y0, 0.5)
     min_res, cols, dz = DETAIL.get(detail, DETAIL["normal"])
@@ -109,7 +97,6 @@ def plan(box, top_km: float, detail: str = "normal"):
 
 # --------------------------------------------------------------------------- one tilt at the grid's columns
 def _azimuths(img, AZ):
-    """Bracketing radials and weights for azimuths AZ: (i0, i1, t, covered)."""
     az = np.asarray(img.az, np.float64)
     n = len(az)
     i1 = np.searchsorted(az, AZ) % n
@@ -120,7 +107,6 @@ def _azimuths(img, AZ):
     t = np.clip(((AZ - a0) % 360.0) / span, 0.0, 1.0)
     spacing = float(np.median(np.diff(az))) if n > 2 else 1.0
     gap = span > 2.5 * max(spacing, 1e-3)
-    # across a gap (missing radials, a sector scan): only the nearest radial, and only within its own width
     use1 = t >= 0.5
     near = np.where(use1, i1, i0)
     lo = np.asarray(img.az_lo, np.float64)[near]
@@ -133,10 +119,6 @@ def _azimuths(img, AZ):
 
 
 def sample_tilt(img, AZ, S, elevation, floor: float, nearest: bool = False):
-    """A tilt's values (storage units) at the columns AZ/S, its beam height there, and where it has data.
-
-    Bilinear in azimuth and range; no echo / range folded count as [floor]. With [nearest], the closest gate
-    is used and NaN is kept (for the floor map)."""
     vals = img.values
     nrad, ng = vals.shape
     if nrad == 0 or ng == 0:
@@ -170,11 +152,7 @@ def sample_tilt(img, AZ, S, elevation, floor: float, nearest: bool = False):
 
 
 def grid_tilts(tilts, xs, ys, zs, floor: float, beam0: list | None = None):
-    """[(elevation, SweepImage)] -> float32 (nz, ny, nx) grid and the lowest tilt's (ny, nx) map. [beam0]: if
-    given, the lowest beam's height above each column (km) is appended to it (below it the grid is the lowest
-    tilt carried down, not a measurement)."""
     tilts = sorted([t for t in tilts if t[1] is not None], key=lambda t: t[0])
-    # one image per elevation (keep the first of near-duplicates)
     uniq = []
     for el, img in tilts:
         if not uniq or el - uniq[-1][0] > 0.05:
@@ -193,7 +171,6 @@ def grid_tilts(tilts, xs, ys, zs, floor: float, beam0: list | None = None):
     base, _h, _c = sample_tilt(uniq[0][1], AZ, S, uniq[0][0], floor, nearest=True)
     if beam0 is not None:
         beam0.append(H[0].copy())
-    # top of the highest beam: its centre plus half a beamwidth
     el_top = uniq[-1][0]
     r_top = slant_range(S, el_top)
     top_edge = (H[-1] + r_top * math.tan(math.radians(BEAMWIDTH / 2))).astype(np.float32)
@@ -207,8 +184,8 @@ def grid_tilts(tilts, xs, ys, zs, floor: float, beam0: list | None = None):
         hl, hu = H[kl, rows, cols], H[ku, rows, cols]
         vl, vu = V[kl, rows, cols], V[ku, rows, cols]
         w = np.where(ku > kl, (z - hl) / np.maximum(hu - hl, 1e-6), 0.0).astype(np.float32)
-        v = vl + (vu - vl) * w                      # (below the lowest beam: kl == ku == 0, the lowest tilt)
-        above = (k == T) & (z > top_edge)           # above the highest beam: nothing (faded over 0.5 km)
+        v = vl + (vu - vl) * w
+        above = (k == T) & (z > top_edge)
         if above.any():
             fade = np.clip(1.0 - (z - top_edge) / 0.5, 0.0, 1.0)
             v = np.where(above, floor + (v - floor) * fade, v)
@@ -217,8 +194,6 @@ def grid_tilts(tilts, xs, ys, zs, floor: float, beam0: list | None = None):
 
 
 def build(tilts, ref_tilts, box, top_km, pid, detail="normal", rule=None, key=()):
-    """The 3-D grid for [pid] from its tilts ([(elevation, SweepImage)]); [ref_tilts] are reflectivity's tilts
-    (masking and the outline), None when [pid] is reflectivity."""
     t0 = time.perf_counter()
     rule = rule or RULES.get(pid, RULES["REF"])
     xs, ys, zs = plan(box, top_km, detail)
@@ -235,8 +210,6 @@ def build(tilts, ref_tilts, box, top_km, pid, detail="normal", rule=None, key=()
                 base[~(ref_base >= rule.mask_dbz)] = np.nan
         ctx = ref
     if rule.smooth > 0:
-        # gentle smoothing (more across than up): radar data is noisy from gate to gate, and surfaces through
-        # raw data look ribbed
         from scipy import ndimage
         sig = (rule.smooth * 1.2, rule.smooth * 1.7, rule.smooth * 1.7)
         vals = ndimage.gaussian_filter(vals, sig, mode="nearest")
@@ -261,8 +234,6 @@ def _ref_base(ref_tilts, xs, ys):
 
 
 def stats(grid) -> dict:
-    """Storm numbers for the 3-D view's readout: the strongest value and where it is, echo tops, VIL (reflectivity)
-    and the storm's centre. Positions are km from the box centre; heights km above the radar."""
     v = np.asarray(grid.values, np.float32)
     nz, ny, nx = v.shape
     x0, y0, x1, y1 = grid.box
@@ -272,8 +243,6 @@ def stats(grid) -> dict:
     rule = RULES.get(grid.pid, RULES["REF"])
     out = {}
 
-    # the strongest value where the radar actually measured it: below the lowest beam the grid only repeats the
-    # lowest tilt, so "max 66 dBZ at 0 ft" really means "at the lowest beam's height"
     meas = v
     b0 = grid.info.get("beam0") if isinstance(getattr(grid, "info", None), dict) else None
     b0 = np.asarray(b0, np.float32) if b0 is not None and b0.shape == v.shape[1:] else None
@@ -306,7 +275,6 @@ def stats(grid) -> dict:
         if w.sum() > 0:
             X, Y = np.meshgrid(xs, ys)
             out["centre"] = (float((X * w).sum() / w.sum()), float((Y * w).sum() / w.sum()))
-        # where lightning would be: strong echo in the mixed-phase layer
         k = np.nonzero((zs >= 3.0) & (zs <= 10.0))[0]
         if len(k):
             sub = v[k[0]:k[-1] + 1:2, ::2, ::2]

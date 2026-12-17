@@ -1,7 +1,3 @@
-"""Storm chasers: live Spotter Network positions (free for non-commercial use), and the chasers you follow.
-
-Followed chasers (settings "followed_chasers", by their Spotter Network name) get a gold ring and their name at any
-zoom, and show even with the chaser layer off: following someone is enough to see them."""
 from __future__ import annotations
 
 import math
@@ -23,7 +19,6 @@ UA = {"User-Agent": "RadarForge (NEXRAD viewer; github.com/LibexiL/RadarForge)"}
 
 
 def chaser_color(t, now) -> tuple:
-    """Cyan: updated in the last 15 minutes, amber: within the hour, grey: older."""
     age = (now - t).total_seconds() if t is not None else 1e9
     return (79, 227, 255) if age < 900 else (255, 195, 90) if age < 3600 else (154, 160, 171)
 
@@ -42,7 +37,7 @@ class ChasersOverlay(QObject):
     def __init__(self, settings, is_live, parent=None):
         super().__init__(parent)
         self.settings = settings
-        self.is_live = is_live            # callable: True while showing live data
+        self.is_live = is_live
         self.chasers: list = []
         self.updated = 0.0
         self._busy = False
@@ -61,7 +56,6 @@ class ChasersOverlay(QObject):
         return name in self.followed()
 
     def enabled(self):
-        """Fetching: the chaser layer is on, or someone is followed."""
         return self.layer_on() or bool(self.followed())
 
     def follow(self, name, on=True):
@@ -79,7 +73,6 @@ class ChasersOverlay(QObject):
             self.refresh(force=True)
 
     def find(self, name):
-        """The newest position of a chaser in the feed (None: not reporting now)."""
         return next((c for c in self.chasers if c["name"] == name), None)
 
     def refresh(self, force=False):
@@ -88,8 +81,6 @@ class ChasersOverlay(QObject):
         if not force and time.time() - self.updated < 50:
             return
         self._busy = True
-        # followed chasers may not be among the "active reporters": then the whole list, and the active list too
-        # when only active reporters are wanted on the map
         active_only = bool(self.settings["chasers_active_only"])
         urls = [feeds.SN_POSITIONS_ALL] if self.followed() or not active_only else []
         if active_only and self.layer_on():
@@ -127,7 +118,6 @@ class ChasersOverlay(QObject):
         return self.enabled() and self.is_live()
 
     def _shown(self, c, follow, layer=None) -> bool:
-        """On the map: followed chasers always; the rest when the layer is on (active reporters only, if set)."""
         if c["name"] in follow:
             return True
         return (self.layer_on() if layer is None else layer) and c.get("active", True)
@@ -140,8 +130,6 @@ class ChasersOverlay(QObject):
         return c["xy"]
 
     def paint(self, painter, vt, panel, view):
-        """Drawn once into a picture and reused until the positions come in again or a minute passes (the
-        colours show how old each position is)."""
         if not self._visible() or not self.chasers:
             return
         now = datetime.now(timezone.utc)
@@ -192,7 +180,6 @@ class ChasersOverlay(QObject):
                 view._halo_text(painter, sx + 11, sy + 4, c["label"], QColor(232, 238, 245), font)
 
     def chaser_at(self, x, y, tol):
-        """The chaser drawn nearest (x, y) km, within the tolerance, or None."""
         if not self._visible():
             return None
         best, bd = None, tol * 1.3

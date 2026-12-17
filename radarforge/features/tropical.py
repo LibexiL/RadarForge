@@ -1,16 +1,3 @@
-"""Hurricanes and tropical storms: the National Hurricane Center's storms, cones, tracks, wind fields and
-coastal watches / warnings, the tropical weather outlook, model "spaghetti" tracks, offshore buoys, and past
-storms (best tracks, replays and historic tracks near a place).
-
-Sources (all public):
-  * https://www.nhc.noaa.gov/CurrentStorms.json – the active storms and their latest advisory
-  * https://mapservices.weather.noaa.gov/tropical/rest/services/tropical/NHC_tropical_weather/MapServer –
-    each storm's forecast points, track, cone, watches / warnings, wind radii and past track, and the
-    graphical tropical weather outlook, as GeoJSON
-  * https://ftp.nhc.noaa.gov/atcf/ – model forecast tracks ("aids", a-decks) and best tracks (b-decks)
-  * https://www.nhc.noaa.gov/data/hurdat/ – HURDAT2, every Atlantic / NE Pacific storm since 1851 / 1949
-  * https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt – buoys and coastal stations
-"""
 from __future__ import annotations
 
 import gzip
@@ -118,7 +105,7 @@ class TrackPoint:
     lon: float
     wind: float | None = None         # kt
     pressure: float | None = None
-    label: str = ""                    # "D", "S", "H", "M"… (NHC's forecast letters)
+    label: str = ""
     tau: int | None = None
 
 
@@ -142,8 +129,8 @@ class Storm:
     cone: list = field(default_factory=list)           # [(lon, lat) arrays]
     past: list = field(default_factory=list)           # [TrackPoint]
     warnings: list = field(default_factory=list)       # [(code, (lon, lat) array)]
-    wind_now: list = field(default_factory=list)       # [(kt, (lon, lat) array)] advisory wind field
-    radii: list = field(default_factory=list)          # [(tau, kt, {ne, se, sw, nw nm}, valid time)]
+    wind_now: list = field(default_factory=list)
+    radii: list = field(default_factory=list)
     radii_polys: list = field(default_factory=list)    # [(tau, kt, (lon, lat) array)]
     loaded: float = 0.0
 
@@ -197,7 +184,6 @@ def parse_current(js) -> list:
 
 
 def _geo_rings(geom):
-    """(lon, lat) arrays of a GeoJSON geometry's lines / outer rings."""
     if not geom:
         return []
     t, c = geom.get("type"), geom.get("coordinates") or []
@@ -213,7 +199,6 @@ def _geo_rings(geom):
 
 
 def _valid_from(adv_time: datetime | None, text: str):
-    """'15/1200' (day / HHMM, the advisory's month) -> datetime."""
     m = re.match(r"\s*(\d{1,2})/(\d{2})(\d{2})", str(text or ""))
     if not m or adv_time is None:
         return None
@@ -290,8 +275,6 @@ def _f(v):
 
 
 class NhcService:
-    """Finds the MapServer layer numbers by name ("AT1 Forecast Cone") and queries them as GeoJSON."""
-
     def __init__(self):
         self._layers = {}
         self._at = 0.0
@@ -410,7 +393,6 @@ def _ll(text):
 
 
 def parse_adeck(text: str, techs=None, newest_only=True) -> dict:
-    """ATCF a-deck lines -> {tech: (cycle time, [TrackPoint])} (each tech's newest cycle)."""
     by = {}
     for line in text.splitlines():
         parts = [p.strip() for p in line.split(",")]
@@ -436,7 +418,7 @@ def parse_adeck(text: str, techs=None, newest_only=True) -> dict:
         if newest_only:
             cyc = max(cycles)
             if newest is not None and (newest - cyc) > timedelta(hours=12):
-                continue                      # an old run of a model that hasn't run since
+                continue
             out[tech] = (cyc, [cycles[cyc][k] for k in sorted(cycles[cyc])])
         else:
             out[tech] = {c: [pts[k] for k in sorted(pts)] for c, pts in cycles.items()}
@@ -461,7 +443,7 @@ def fetch_adeck(storm_id: str, year=None, archive=False) -> str:
 class PastStorm:
     id: str                       # AL092022
     name: str
-    points: list                  # [TrackPoint] (label: status, e.g. HU / TS; "L" in .tau slot no – see landfalls)
+    points: list
     landfalls: list = field(default_factory=list)       # [TrackPoint]
 
     @property
@@ -540,7 +522,6 @@ _HURDAT = {}
 
 
 def hurdat_storms(basin="AL") -> list:
-    """Every storm in HURDAT2 for a basin (downloaded once, then kept in the cache folder)."""
     if basin in _HURDAT:
         return _HURDAT[basin]
     from .models import _cached
@@ -558,7 +539,6 @@ def hurdat_storms(basin="AL") -> list:
 
 
 def recent_season(basin="al", year=None) -> list:
-    """This season's storms (not yet in HURDAT2): best tracks from the ATCF b-decks."""
     year = year or datetime.now(timezone.utc).year
     html = _get(f"{ATCF}/btk/", timeout=30).text
     out = []
@@ -571,7 +551,6 @@ def recent_season(basin="al", year=None) -> list:
 
 
 def key_moment(ps: PastStorm):
-    """(time, lat, lon) worth replaying: its first US landfall, else its strongest point near land."""
     us = [p for p in ps.landfalls if -125 <= p.lon <= -64 and 17 <= p.lat <= 50]
     if us:
         p = us[0]
@@ -594,13 +573,11 @@ def tracks_near(storms, lat, lon, km=150.0, min_year=1950) -> list:
     return out
 
 
-# approximate cone circles (nm at 12…120 h) – NHC's recent sizes; used only for replays of past advisories
 CONE_NM = {"AL": {0: 0, 12: 26, 24: 39, 36: 53, 48: 67, 60: 81, 72: 99, 96: 145, 120: 205},
            "EP": {0: 0, 12: 23, 24: 34, 36: 45, 48: 56, 60: 66, 72: 77, 96: 101, 120: 128}}
 
 
 def cone_polygon(points: list, basin="AL", steps=24):
-    """A cone (lon, lat ring) around forecast points: the union of circles, approximated by their hull."""
     sizes = CONE_NM.get(basin.upper()[:2], CONE_NM["AL"])
     pts = []
     for p in points:
@@ -640,7 +617,6 @@ def _hull(p):
 
 # --------------------------------------------------------------------------- arrival times
 def interpolate_track(points: list, step_min=15):
-    """[(time, lat, lon, wind)] every step along a track (points need times)."""
     pts = [p for p in points if p.time is not None]
     out = []
     for a, b in zip(pts, pts[1:]):
@@ -660,7 +636,6 @@ def _quadrant(bearing):
 
 
 def radius_at(radii, t, kt, quad):
-    """Wind radius (km) of kt in a quadrant at time t, from the forecast radii (linear in time)."""
     rows = sorted((r[3], r[2][quad]) for r in radii if r[1] == kt and r[3] is not None)
     if not rows:
         return None
@@ -673,7 +648,6 @@ def radius_at(radii, t, kt, quad):
 
 
 def arrival(storm: Storm, lat, lon):
-    """Closest approach and tropical-storm-force wind arrival at a point, from the official forecast."""
     pts = storm.forecast or [TrackPoint(storm.updated, storm.lat, storm.lon, storm.wind, tau=0)]
     track = interpolate_track(pts)
     if not track:
@@ -739,8 +713,6 @@ def parse_ndbc(text: str) -> list:
 
 # --------------------------------------------------------------------------- the map layer
 class TropicalOverlay(BackgroundLayer):
-    """Active storms (with cone, track, wind field and coastal warnings), the outlook, model tracks and buoys;
-    or, while replaying a past storm, its best track and the forecast of the time."""
     title = "Tropical"
 
     def __init__(self, settings, view, is_live, time_fn, parent=None):
@@ -750,11 +722,11 @@ class TropicalOverlay(BackgroundLayer):
         self.time_fn = time_fn
         self.storms: list = []
         self.outlook = ([], [])
-        self.aids: dict = {}                 # storm id -> {tech: (cycle, [TrackPoint])}
+        self.aids: dict = {}
         self.buoys: list = []
         self.replay: PastStorm | None = None
-        self.replay_aids: dict = {}          # {tech: {cycle: [TrackPoint]}} (OFCL) for the replayed storm
-        self.history: list = []              # [(PastStorm, km)] historic tracks near a place
+        self.replay_aids: dict = {}
+        self.history: list = []
         self.history_center = None
         self.selected = None                 # storm id
         self._proj = {}
@@ -883,7 +855,6 @@ class TropicalOverlay(BackgroundLayer):
             self._paint_buoys(painter, vt, view, font)
 
     def _paint_storm(self, painter, vt, view, s: Storm, font):
-        # wind field now (and faint forecast radii)
         if self.ov("tropical_wind", True):
             for kt, ring in sorted(s.wind_now, key=lambda x: x[0]):
                 col = {34: (255, 230, 60, 70), 50: (255, 150, 30, 85), 64: (230, 30, 30, 100)}.get(kt, (255, 230, 60, 60))
@@ -1003,7 +974,6 @@ class TropicalOverlay(BackgroundLayer):
         self._paint_track(painter, vt, view, ps.points, ("rp", ps.id), dots=True)
         if t is None or not ps.points:
             return
-        # the forecast issued last before the scan (with an approximate cone)
         if self.replay_aids:
             cycles = [c for c in self.replay_aids if c <= t]
             if cycles:
@@ -1026,7 +996,6 @@ class TropicalOverlay(BackgroundLayer):
                     q = end[end.size() - 1]
                     view._halo_text(painter, q.x() + 4, q.y() + 4, f"NHC forecast {cyc:%HZ %d %b} (approx. cone)",
                                     QColor(230, 230, 230), font)
-        # where the storm was at the scan's time
         track = interpolate_track(ps.points, 10)
         if track:
             near = min(track, key=lambda r: abs((r[0] - t).total_seconds()))
@@ -1099,7 +1068,6 @@ class TropicalOverlay(BackgroundLayer):
 
     @staticmethod
     def _hurricane_symbol(painter, sx, sy, wind, cls):
-        """The usual cyclone glyph: a disc with two curved arms (just a disc for depressions)."""
         rgb = cat_color(wind)
         r = 8.0
         if (wind or 0) >= 34:

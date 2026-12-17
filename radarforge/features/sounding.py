@@ -1,8 +1,3 @@
-"""Model soundings (RAP / HRRR / NAM BUFKIT profiles from the Iowa Environmental Mesonet) and the
-usual severe-weather numbers: CAPE, shear, helicity, storm motion.
-
-  https://mesonet.agron.iastate.edu/api/1/nws/bufkit.json?lat=35.2&lon=-97.4&model=RAP
-"""
 from __future__ import annotations
 
 import math
@@ -53,7 +48,6 @@ def _t(s):
 
 
 def parse_bufkit(js: dict, model="") -> list:
-    """All forecast-hour profiles in an IEM bufkit.json answer (levels with missing values dropped)."""
     out = []
     src = js.get("source") or {}
     station = str(src.get("station") or src.get("sid") or "") if isinstance(src, dict) else str(src)
@@ -73,7 +67,7 @@ def parse_bufkit(js: dict, model="") -> list:
         if len(rows) < 5:
             continue
         a = np.array(rows, float)
-        a = a[np.argsort(-a[:, 0])]                         # surface (highest pressure) first
+        a = a[np.argsort(-a[:, 0])]
         keep = np.concatenate([[True], np.diff(a[:, 0]) < 0])   # strictly decreasing pressure
         a = a[keep]
         try:
@@ -87,8 +81,6 @@ def parse_bufkit(js: dict, model="") -> list:
 
 
 def fetch(lat, lon, model="RAP", when=None) -> list:
-    """Profiles of the newest run (every forecast hour), or – for a past time `when` – the archived profile
-    valid then."""
     params = {"lat": f"{lat:.4f}", "lon": f"{lon:.4f}", "model": model}
     if when is not None:
         params["time"] = when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:00:00Z")
@@ -103,7 +95,6 @@ def fetch(lat, lon, model="RAP", when=None) -> list:
 
 
 def interp_height(prof: Profile, values, h_agl):
-    """Linear interpolation of a profile quantity to heights above ground (m)."""
     return np.interp(h_agl, prof.hagl, values)
 
 
@@ -119,7 +110,6 @@ def bulk_shear(prof: Profile, top_m, bottom_m=0.0):
 
 
 def bunkers(prof: Profile):
-    """Bunkers right- and left-mover storm motions (u, v kt) and the 0-6 km mean wind."""
     h = np.arange(0, 6001, 250.0)
     u, v = prof.uv()
     uu, vv = interp_height(prof, u, h), interp_height(prof, v, h)
@@ -135,7 +125,6 @@ def bunkers(prof: Profile):
 
 
 def srh(prof: Profile, top_m, storm):
-    """Storm-relative helicity (m²/s²) from the ground to top_m for a storm motion (u, v kt)."""
     h = np.arange(0, top_m + 1, 100.0)
     u, v = prof.uv()
     k = 0.514444                                 # kt -> m/s
@@ -152,8 +141,6 @@ def lapse_rate(prof: Profile, p_bot=700.0, p_top=500.0):
 
 
 def parcel_numbers(prof: Profile):
-    """Surface-based, mixed-layer and most-unstable CAPE / CIN, LCL height, the surface parcel's
-    temperature path and precipitable water, via MetPy (each number None if it can't be worked out)."""
     out = dict(sbcape=None, sbcin=None, mlcape=None, mlcin=None, mucape=None, lcl_m=None, pwat_in=None,
                parcel=None, freezing_m=None)
     try:
@@ -213,7 +200,6 @@ def indices(prof: Profile) -> dict:
         res["lr75"] = lapse_rate(prof)
     except Exception:
         res["lr75"] = None
-    # significant tornado parameter (fixed layer), a rough guide only
     try:
         cape = res["mlcape"] or 0.0
         lcl = res["lcl_m"] if res["lcl_m"] is not None else 2000.0
@@ -229,6 +215,5 @@ def indices(prof: Profile) -> dict:
 
 
 def motion_from(u, v):
-    """(direction FROM in degrees, speed kt) of a motion vector."""
     spd = math.hypot(u, v)
     return (math.degrees(math.atan2(-u, -v)) + 360.0) % 360.0, spd

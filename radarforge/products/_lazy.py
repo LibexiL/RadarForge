@@ -1,4 +1,3 @@
-"""scipy.ndimage, imported the first time it's used rather than at start-up (it takes ~0.4 s to import)."""
 from __future__ import annotations
 
 import importlib
@@ -20,5 +19,4 @@ ndimage = _LazyModule("scipy.ndimage")
 
 
 def warm() -> None:
-    """Import scipy.ndimage now (called from a background thread once the window is up)."""
     ndimage.label  # noqa: B018

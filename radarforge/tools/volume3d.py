@@ -1,19 +1,3 @@
-"""3-D storm view.
-
-The selected box of the radar volume is put on a regular grid (tools/grid3d.py) and drawn on the graphics card by
-ray marching: every pixel walks through the grid front to back. Three styles:
-
-  Surfaces   lit surfaces at chosen levels (30 / 50 / 65 dBZ ...): the innermost solid, the outer ones glassy
-  Volume     a glowing, see-through cloud: the product's colour table, denser where values stand out
-  Realistic  what the storm would look like to the eye: cloud where there's echo (with billowed edges), rain
-             shafts below the cloud base, lit by the sun where it was at the scan time, over fields and a sky,
-             with cloud shadows on the ground, haze, and lightning
-
-Shadows come from a light volume: for a coarser copy of the grid, the optical depth towards the light (and
-straight up, for ambient occlusion) worked out on the graphics card whenever the light or the data changes.
-Around the storm: the lowest tilt and the map on the floor, a height scale, the compass, a colour legend, storm
-numbers (strongest echo, tops, VIL) and the value under the mouse; a cut plane opens the storm up.
-"""
 from __future__ import annotations
 
 import math
@@ -66,7 +50,7 @@ def look_at(eye, target, up):
     return m
 
 
-PRESETS = {           # yaw, pitch: where the camera looks from
+PRESETS = {
     "reset": (20.0, 28.0),
     "top": (0.0, 89.0),
     "south": (0.0, 6.0),
@@ -76,7 +60,7 @@ PRESETS = {           # yaw, pitch: where the camera looks from
 }
 FOV = 34.0
 GROUND_FOV = 54.0
-EYE_MIN_KM = 0.04                     # the camera stays at least this far above the ground
+EYE_MIN_KM = 0.04
 
 
 def _ease(t):
@@ -85,28 +69,25 @@ def _ease(t):
 
 
 class Look:
-    """What the volume looks like (no rebuild needed to change it)."""
-
     def __init__(self):
         self.style = "surfaces"        # volume | surfaces | realistic
-        self.threshold = None          # storage units (volume style); None: the product's default
+        self.threshold = None
         self.levels = None             # storage units (surfaces style)
         self.opacity = 0.6             # 0..1
         self.outline = True            # reflectivity outline around other products
         self.cut = "off"               # off | ns | ew | height
         self.cut_pos = 0.5
-        self.shadows = True            # surfaces / volume: shadows and ambient occlusion
-        self.floor_map = True          # the lowest tilt and map lines on the floor (realistic: lines only)
+        self.shadows = True
+        self.floor_map = True
         self.labels = True             # towns, heights, storm numbers
-        self.caps = True               # surfaces: closed where the box walls cut them
-        # slices and a tilt (Surfaces and Volume)
+        self.caps = True
         self.slice = "off"             # off | v | h | vh
-        self.slice_angle = 0.0         # vertical slice: the bearing it runs along (0: north-south)
+        self.slice_angle = 0.0
         self.slice_pos = 0.5           # ... where across the box
         self.slice_z = 3.0             # horizontal slice: height, km
-        self.tilt = None               # elevation (degrees) of a tilt to draw as a cone, or None
-        self.rest = 1.0                # how much of the storm shows around slices / the tilt
-        self.colorby = None            # surfaces coloured by another product (its id), or None
+        self.tilt = None
+        self.rest = 1.0
+        self.colorby = None
         # realistic
         self.sun_az = 235.0            # degrees from north
         self.sun_el = 35.0
@@ -115,13 +96,13 @@ class Look:
         self.rain = True
         self.lightning = True
         # realistic lighting
-        self.ev = 0.0                  # exposure, stops brighter (+) or darker (-)
+        self.ev = 0.0
         self.sun_k = 1.0               # sunlight strength
         self.sky_k = 1.0               # sky (ambient) light
         self.cloud_k = 1.0             # cloud thickness
         self.rain_k = 1.0              # rain shaft thickness
-        self.silver = 1.0              # silver linings: how much light the cloud edges throw forward
-        self.soft = 1.0                # light reaching into the cloud (higher: softer, brighter insides)
+        self.silver = 1.0
+        self.soft = 1.0
         self.ground_sh = 1.0           # cloud shadows on the ground
         self.moon = 0.0                # moonlight at night
         self.flash_rate = 1.0          # lightning: how often
@@ -129,7 +110,6 @@ class Look:
 
 # --------------------------------------------------------------------------- the OpenGL view
 class GLVolume(QOpenGLWindow):
-    """The 3-D view: a native OpenGL window (see RadarView for why), embedded with a container."""
     interacted = Signal()
 
     BG_TOP = (0.115, 0.135, 0.18)
@@ -157,15 +137,14 @@ class GLVolume(QOpenGLWindow):
         self.subtitle = ""
         self.busy = ""
         self.message = "Drag a box around a storm on the map (B, or “Select area”) to see it in 3-D."
-        self.cities = []               # (x, y, name) relative to the box centre
-        self.pal2 = None               # colour table of the product the surfaces are coloured by
+        self.cities = []
+        self.pal2 = None
         self.units2 = ""
-        self.column = None             # (x, y) of the pinned column profile, box coordinates
+        self.column = None
         self._press = None
         self.lines = np.zeros((0, 7), np.float32)
         self.floor_rgba = None
         self.stats = {}
-        # camera (target in km, height unexaggerated)
         self.yaw, self.pitch = PRESETS["reset"]
         self.dist = 120.0
         self.target = np.array([0.0, 0.0, 3.0])
@@ -192,7 +171,7 @@ class GLVolume(QOpenGLWindow):
         self._probe_timer.setSingleShot(True)
         self._probe_timer.setInterval(45)
         self._probe_timer.timeout.connect(self._run_probe)
-        self._flash = None             # lightning: dict(pos, strokes, bolt, t0)
+        self._flash = None
         self._flash_timer = QTimer()
         self._flash_timer.setInterval(30)
         self._flash_timer.timeout.connect(self._flash_step)
@@ -235,7 +214,6 @@ class GLVolume(QOpenGLWindow):
         self.update()
 
     def set_colorby(self, palette, units):
-        """The colour table for the second product's grid (grid.info["col2"])."""
         self.pal2 = palette
         self.units2 = units
         self._dirty |= {"vol", "luts"}
@@ -272,7 +250,6 @@ class GLVolume(QOpenGLWindow):
             self.update()
 
     def set_active(self, on):
-        """Panel shown / hidden: timers only run while it's on screen."""
         self._active = bool(on)
         self.set_spin(self.spin)
         self._lightning_check()
@@ -300,7 +277,6 @@ class GLVolume(QOpenGLWindow):
         return (0.0, 0.0) if c is None else c
 
     def _view_for(self, preset):
-        """(yaw, pitch, dist, target, fov) for a preset."""
         g = self.grid
         yaw, pitch = PRESETS.get(preset, PRESETS["reset"])
         if g is None:
@@ -315,8 +291,6 @@ class GLVolume(QOpenGLWindow):
         if preset == "ground":
             cx, cy = self._centre()
             base_yaw = sun_side + 22.0 if sun_side is not None else 200.0
-            # a storm chaser's distance: far enough out to see the whole storm up to its top (not standing under
-            # the anvil looking at its underside)
             tops = (self.stats or {}).get("tops") or {}
             ztop = max([z for z in tops.values()] + [6.0])
             r = max(max(hx, hy) * 0.5 + 8.0, ztop * self.zscale * 1.9)
@@ -328,7 +302,6 @@ class GLVolume(QOpenGLWindow):
         if preset == "reset" and real:
             yaw, pitch = (sun_side + 28.0 if sun_side is not None else 200.0), 9.0
         target = np.array([0.0, 0.0, min(top * 0.35, 6.0)])
-        # the whole box in view: its bounding sphere in the field of view
         r = math.sqrt(hx * hx + hy * hy + (top * self.zscale * 0.5) ** 2)
         dist = r / math.sin(math.radians(FOV / 2)) * (0.74 if preset == "reset" else 0.7)
         if real and preset == "reset":
@@ -404,10 +377,6 @@ class GLVolume(QOpenGLWindow):
         return proj @ view, view, eye
 
     def _plane(self, eye):
-        """The cut plane in world units (normal, distance): the part of the storm on the camera's side is cut
-        away. The position is how far the cut reaches in from that side (never all the way, so something always
-        stays), and the side only changes when the camera crosses the middle of the box. Not in the realistic
-        picture (nothing would show where the cut is)."""
         if self.look.cut == "off" or self.realistic():
             return None
         g = self.grid
@@ -415,7 +384,7 @@ class GLVolume(QOpenGLWindow):
         hx, hy = (x1 - x0) / 2, (y1 - y0) / 2
         f = min(max(self.look.cut_pos, 0.0), 1.0) * 0.94
         if self.look.cut == "ns":
-            if eye[0] >= 0:                                 # camera to the east: cut the east part away
+            if eye[0] >= 0:
                 return np.array([1.0, 0, 0]), hx - 2 * hx * f
             return np.array([-1.0, 0, 0]), hx - 2 * hx * f
         if self.look.cut == "ew":
@@ -426,7 +395,6 @@ class GLVolume(QOpenGLWindow):
             top = g.top * self.zscale
             return np.array([0, 0, 1.0]), top - top * f        # everything above this height goes
         if self.look.cut == "face":
-            # upright, square on to the camera (follows it round): the near part is cut away
             n = np.array([eye[0], eye[1], 0.0])
             if np.linalg.norm(n) < 1e-6:
                 n = np.array([0.0, -1.0, 0.0])
@@ -436,7 +404,6 @@ class GLVolume(QOpenGLWindow):
         return None
 
     def _vplane(self):
-        """The vertical slice: (unit normal (3,), distance) in box coordinates, or None."""
         if self.look.slice not in ("v", "vh") or self.grid is None:
             return None
         x0, y0, x1, y1 = self.grid.box
@@ -448,7 +415,6 @@ class GLVolume(QOpenGLWindow):
 
     # ------------------------------------------------------------------ derived look data
     def _range2(self):
-        """Storage-unit range the second product's grid is scaled to (its colour table's range)."""
         p2 = self.pal2
         sc2 = p2.data_scale(self.units2) or 1.0
         a, b = sorted(((p2.vmin - p2.offset) / sc2, (p2.vmax - p2.offset) / sc2))
@@ -461,7 +427,6 @@ class GLVolume(QOpenGLWindow):
         return np.asarray(v, np.float64) * self.scale + self.offset
 
     def thresholds(self):
-        """(threshold, full) in storage units for the volume style."""
         r = self.rule
         thr = r.threshold if self.look.threshold is None else self.look.threshold
         return thr, thr + (r.full - r.threshold)
@@ -471,7 +436,6 @@ class GLVolume(QOpenGLWindow):
         return [float(v) for v in lv][:6]
 
     def level_styles(self):
-        """[(level, (r, g, b, a), side)] with the innermost solid and the outer ones glassy."""
         lv = self.levels()
         r = self.rule
         out = []
@@ -500,7 +464,6 @@ class GLVolume(QOpenGLWindow):
             np.full((n, 4), 200.0)
         thr, full = self.thresholds()
         if self.look.style != "volume":
-            # the cut face shows everything beyond the outermost level
             lv = self.levels()
             outer = min(lv, key=lambda v: float(self.rule.interest(v))) if lv else thr
             thr = outer if self.rule.direction != 0 else abs(outer)
@@ -524,8 +487,6 @@ class GLVolume(QOpenGLWindow):
     MOON_COL = np.array([0.82, 0.90, 1.08])
 
     def lighting(self):
-        """What lights the realistic scene, after the lighting settings: dict(dir (real proportions), col, amb,
-        exposure, moon). By night with moonlight on, the moon (high in the sky opposite the sun) lights it."""
         look = self.look
         s = self.sun()
         moon = s.night and look.moon > 0.01
@@ -544,8 +505,6 @@ class GLVolume(QOpenGLWindow):
                 "moon": moon}
 
     def _density(self):
-        """Volume style: opacity per world unit (with the slider in the middle a 2 km strong core is nearly
-        opaque)."""
         return 0.06 * math.exp(4.2 * self.look.opacity) / max(self.zscale, 0.5) ** 0.5
 
     # ------------------------------------------------------------------ GL setup
@@ -560,7 +519,6 @@ class GLVolume(QOpenGLWindow):
         self._dirty = {"vol", "luts", "scene"}
 
     def initializeGL(self):
-        # also runs again after the panel is floated / docked (a new context): everything is made again
         self._reset_gl_ids()
         try:
             self.p_bg = self._program(TRI_VS, BG_FS)
@@ -570,7 +528,7 @@ class GLVolume(QOpenGLWindow):
             self.p_light = self._program(TRI_VS, LIGHT_FS)
             self.p_sky = self._program(TRI_VS, SKY_FS)
             self._gl_ok = True
-        except Exception as exc:          # shown in the view instead of crashing
+        except Exception as exc:
             self._gl_ok = False
             self._gl_error = str(exc)[:400]
             print("3-D view: shader problem:", exc)
@@ -633,7 +591,7 @@ class GLVolume(QOpenGLWindow):
             self._texture("vol", GL.GL_TEXTURE_3D, mip=True)
             GL.glTexImage3D(GL.GL_TEXTURE_3D, 0, GL.GL_R16F, nx, ny, nz, 0, GL.GL_RED, GL.GL_HALF_FLOAT,
                             np.ascontiguousarray(norm))
-            GL.glGenerateMipmap(GL.GL_TEXTURE_3D)       # (the widened field for realistic clouds)
+            GL.glGenerateMipmap(GL.GL_TEXTURE_3D)
             ctx = g.context if g.context is not None else np.zeros((2, 2, 2), np.float16)
             lo, hi = grid3d.REF_RANGE
             cn = ((ctx.astype(np.float32) - lo) / (hi - lo)).astype(np.float16)
@@ -674,7 +632,6 @@ class GLVolume(QOpenGLWindow):
             self._dirty.discard("scene")
 
     def _scene_vertices(self):
-        """Floor quad, floor grid, map lines and the box frame in one buffer: (x, y, z, r, g, b, a, u, v)."""
         if self.grid is None:
             self._vbo_n = {}
             return
@@ -844,7 +801,6 @@ class GLVolume(QOpenGLWindow):
         if fl is None:
             return (0.0, 0.0, 0.0, 0.0)
         x, y, z = fl["pos"]
-        # as bright on screen by night as by day (by day it hardly shows, as in life)
         k = 1.3 / self.lighting()["exposure"] if self.sun().night else 0.5
         return (float(x), float(y), float(z) * self.zscale, float(fl["now"]) * k)
 
@@ -854,7 +810,6 @@ class GLVolume(QOpenGLWindow):
             s = self.lighting()["dir"]
             d = np.array([s[0], s[1], max(s[2], 0.02) * self.zscale])
             return d / np.linalg.norm(d)
-        # analysis styles: light from over the viewer's left shoulder
         inv_view = np.linalg.inv(view)
         right, up, back = inv_view[:3, 0], inv_view[:3, 1], inv_view[:3, 2]
         light = -0.45 * right + 0.6 * up + 0.65 * back
@@ -865,7 +820,6 @@ class GLVolume(QOpenGLWindow):
         return self.grid is not None and (self._mode() == 2 or self.look.shadows)
 
     def _update_light(self, ldir):
-        """(Re)make the light volume when the light, the data or the look changed."""
         g = self.grid
         nz, ny, nx = g.values.shape
         dims = (max(4, min(160, (nx + 1) // 2)), max(4, min(160, (ny + 1) // 2)), max(4, min(96, (nz + 1) // 2)))
@@ -928,7 +882,6 @@ class GLVolume(QOpenGLWindow):
         s = self._detail_scale(w * h) if self.grid is not None else 1.0
         mvp = None
         if self.grid is not None and self._vbo_n and self._need_light():
-            # (analysis styles while dragging: the shadows catch up when the mouse stops, keeping it smooth)
             busy = (time.perf_counter() - self._last_input) < 0.2 and self._lv_state is not None and \
                 self._mode() != 2 and self._lv_state[0][0] == id(self.grid)
             if not busy:
@@ -985,7 +938,6 @@ class GLVolume(QOpenGLWindow):
         x0, y0, x1, y1 = g.box
         hx, hy = (x1 - x0) / 2, (y1 - y0) / 2
         if real:
-            # sky, sun and the ground (with the storm's shadow)
             p = self.p_sky
             GL.glUseProgram(p)
             self._common(p)
@@ -1062,7 +1014,6 @@ class GLVolume(QOpenGLWindow):
         GL.glUniform1i(L("u_cut"), 1 if plane is not None else 0)
         if plane is not None:
             GL.glUniform4f(L("u_plane"), *plane[0], plane[1])
-        # samples about half a grid cell apart (in the exaggerated scene), more for big views
         cell = min(2 * hx / max(nx - 1, 1), 2 * hy / max(ny - 1, 1), top / max(nz - 1, 1))
         diag = math.sqrt((2 * hx) ** 2 + (2 * hy) ** 2 + top ** 2)
         step = max(cell * (0.6 if real else 0.5), diag / (1600 if real else 1400))
@@ -1101,7 +1052,6 @@ class GLVolume(QOpenGLWindow):
 
     # ------------------------------------------------------------------ text and labels on top
     def _project(self, mvp, pts):
-        """World points (n, 3; z unexaggerated) -> logical screen points, and which are in front."""
         P = np.c_[pts[:, 0], pts[:, 1], pts[:, 2] * self.zscale, np.ones(len(pts))]
         c = P @ mvp.T
         ok = c[:, 3] > 1e-6
@@ -1121,8 +1071,6 @@ class GLVolume(QOpenGLWindow):
         return f"{txt} {self.disp_units}"
 
     def _overlay(self, mvp):
-        """Titles, labels, legend… painted into an image first, then put on the 3-D view in one go: text drawn
-        straight onto an OpenGL window comes out scrambled with some graphics drivers (the glyph cache)."""
         from PySide6.QtGui import QImage
         dpr = float(self.devicePixelRatio())
         img = QImage(max(1, int(round(self.width() * dpr))), max(1, int(round(self.height() * dpr))),
@@ -1153,7 +1101,6 @@ class GLVolume(QOpenGLWindow):
             return
         g = self.grid
         real = self.realistic()
-        # the title block's size first: in a narrow view the legend goes below it rather than over it
         rows = [(text, font, col) for text, font, col in (
             (self.title, ui_font(10.5, True), QColor(236, 240, 248)),
             (self.subtitle, normal, QColor(190, 200, 220)),
@@ -1172,7 +1119,6 @@ class GLVolume(QOpenGLWindow):
             if self.column is not None:
                 self._column_line(p, mvp, g)
             self._compass(p, mvp, W, H, small)
-        # title, subtitle, storm numbers (on a soft shadow: readable over a bright sky too)
         if real and rows:
             # over a bright sky white text needs a backing
             tw = max(QFontMetricsF(f).horizontalAdvance(t) for t, f, _c in rows)
@@ -1208,7 +1154,6 @@ class GLVolume(QOpenGLWindow):
 
     @staticmethod
     def _text(p, at, text, font, col):
-        """Text with a soft dark shadow (readable over a bright sky as well as the dark background)."""
         p.setFont(font)
         p.setPen(QColor(0, 0, 0, 150))
         p.drawText(at + QPointF(1, 1), text)
@@ -1239,7 +1184,6 @@ class GLVolume(QOpenGLWindow):
     def _labels(self, p, mvp, g, font):
         x0, y0, x1, y1 = g.box
         hx, hy = (x1 - x0) / 2, (y1 - y0) / 2
-        # height scale on the box corner that is leftmost on screen (not in the realistic picture: no box there)
         corners = np.array([[-hx, -hy, 0], [hx, -hy, 0], [hx, hy, 0], [-hx, hy, 0]], np.float64)
         sc, ok = self._project(mvp, corners)
         if ok.any() and not self.realistic():
@@ -1273,7 +1217,6 @@ class GLVolume(QOpenGLWindow):
                 at = b[k] + n * 4
                 tx = at[0] if n[0] >= 0 else at[0] - tw
                 self._text(p, QPointF(tx, at[1] + 4), txt, font, QColor(205, 216, 238))
-        # towns on the floor (biggest first; one that would overlap a label already drawn is left out)
         if self.cities:
             pts = np.array([[x, y, 0.0] for x, y, _n in self.cities], np.float64)
             sc, ok = self._project(mvp, pts)
@@ -1314,7 +1257,6 @@ class GLVolume(QOpenGLWindow):
 
     # ------------------------------------------------------------------ slices and the column profile
     def _slice_outlines(self, p, mvp, g):
-        """Dashed outlines of the slices, so they read as planes even where they show nothing."""
         x0, y0, x1, y1 = g.box
         hx, hy = (x1 - x0) / 2, (y1 - y0) / 2
         top = g.top
@@ -1323,7 +1265,6 @@ class GLVolume(QOpenGLWindow):
         if vp is not None:
             n, w = vp
             pts = []
-            # where the line n.p = w crosses the box's floor rectangle
             for (ax, ay), (bx, by) in (((-hx, -hy), (hx, -hy)), ((hx, -hy), (hx, hy)), ((hx, hy), (-hx, hy)),
                                        ((-hx, hy), (-hx, -hy))):
                 da, db = n[0] * ax + n[1] * ay - w, n[0] * bx + n[1] * by - w
@@ -1350,7 +1291,6 @@ class GLVolume(QOpenGLWindow):
             p.drawPath(path)
 
     def column_profile(self):
-        """(heights km, values) of the grid column at self.column."""
         g = self.grid
         x0, y0, x1, y1 = g.box
         hx, hy = (x1 - x0) / 2, (y1 - y0) / 2
@@ -1374,7 +1314,6 @@ class GLVolume(QOpenGLWindow):
         p.drawEllipse(QPointF(*sc[0]), 3.0, 3.0)
 
     def _column_chart(self, p, W, H):
-        """The values up the pinned column, bottom left: a coloured bar per height."""
         zs, v = self.column_profile()
         g = self.grid
         cw, ch = 168.0, min(230.0, H * 0.45)
@@ -1422,7 +1361,6 @@ class GLVolume(QOpenGLWindow):
             p.drawLine(QPointF(px0, yy), QPointF(px0 + pw, yy))
             p.setPen(QColor(170, 182, 205))
         p.drawText(QPointF(x0, y1 + 14), "kft" if kft else "km")
-        # strongest value and (reflectivity) the echo tops
         meas = np.where(floorish, np.nan, v)
         if np.isfinite(meas).any():
             k = int(np.nanargmax(meas if r.direction >= 0 else -meas))
@@ -1461,7 +1399,6 @@ class GLVolume(QOpenGLWindow):
                 y += 20
             c2 = self.grid.info.get("col2") if self.grid is not None else None
             if self.look.colorby and c2 is not None and self.pal2 is not None:
-                # the colours painted on the surfaces: the second product's table
                 lo2, hi2 = self._range2()
                 sc2 = self.pal2.data_scale(self.units2) or 1.0
                 h, bx = 120, W - 30
@@ -1484,7 +1421,6 @@ class GLVolume(QOpenGLWindow):
                     p.drawText(QPointF(bx - fm.horizontalAdvance(t2) - 6, yy + 4), t2)
                 p.drawText(QPointF(bx - 6, y + h + 15), self.pal2.units or self.units2)
             return
-        # volume: the colour table from the threshold up, with its density
         thr, full = self.thresholds()
         r = self.rule
         if r.direction > 0:
@@ -1543,7 +1479,6 @@ class GLVolume(QOpenGLWindow):
 
     # ------------------------------------------------------------------ the value under the mouse
     def _ray(self, pos):
-        """World ray (origin, direction) through a point of the window."""
         mvp, _v, _eye = self.matrices(self.width() / max(self.height(), 1))
         inv = np.linalg.inv(mvp)
         x = pos.x() / max(self.width(), 1) * 2 - 1
@@ -1555,8 +1490,6 @@ class GLVolume(QOpenGLWindow):
         return a, d / max(np.linalg.norm(d), 1e-12)
 
     def probe(self, pos):
-        """[lines] describing what's under the mouse, or None: the first thing the eye meets there, and the
-        strongest value behind it."""
         g = self.grid
         if g is None:
             return None
@@ -1667,7 +1600,7 @@ class GLVolume(QOpenGLWindow):
             t += random.uniform(0.05, 0.16)
         bolt = None
         base = float(self.look.cloud_base)
-        if random.random() < 0.4:                          # cloud to ground: a jagged channel below the base
+        if random.random() < 0.4:
             bx, by = x + random.uniform(-3, 3), y + random.uniform(-3, 3)
             pts3 = [(bx, by, base + 0.3)]
             k = 18
@@ -1756,14 +1689,12 @@ class GLVolume(QOpenGLWindow):
         pr, self._press = self._press, None
         if pr is not None and pr[1] == Qt.LeftButton and self.grid is not None and \
                 (ev.position() - pr[0]).manhattanLength() < 4 and time.perf_counter() - pr[2] < 0.6:
-            hit = self.pick(ev.position())                   # a click (not a drag): pin the column there
+            hit = self.pick(ev.position())
             if hit is not None:
                 self.column = hit
         self.update()
 
     def pick(self, pos):
-        """The box column (x, y) under a point of the window: the first storm the eye meets there, else the
-        floor."""
         g = self.grid
         ro, rd = self._ray(pos)
         hx, hy, top = self._box_world()
@@ -1837,7 +1768,7 @@ class GLVolume(QOpenGLWindow):
 
 # --------------------------------------------------------------------------- building grids off the UI thread
 class _Sig(QObject):
-    done = Signal(object, object)          # job, result (Grid3D or Exception)
+    done = Signal(object, object)
 
 
 class _Job(QRunnable):
@@ -1886,7 +1817,6 @@ LIGHT_PRESETS = {     # label, settings
                                       ground_sh=0.8, moon=1.0)),
     "custom": ("Custom", None),
 }
-# (key, label, slider lo, hi, scale (slider units per value), tip)
 LIGHT_SLIDERS = (
     ("ev", "Exposure", -20, 20, 10, "Brighter or darker overall (photographic stops)"),
     ("sun_k", "Sunlight", 0, 200, 100, "How strong the direct light is (sun, or moon at night)"),
@@ -1915,7 +1845,6 @@ STYLES = (("surfaces", "Surfaces", "Lit surfaces at the levels you choose; the i
 
 
 def _nice(x):
-    """A round number near x for default levels (48.6 kt -> 50)."""
     a = abs(x)
     if a >= 10:
         return round(x / 5) * 5
@@ -1925,8 +1854,6 @@ def _nice(x):
 
 
 class FlowLayout(QLayout):
-    """Lays widgets out left to right and wraps onto the next line when out of room."""
-
     def __init__(self, parent=None, hspacing=8, vspacing=4):
         super().__init__(parent)
         self._items = []
@@ -1986,7 +1913,7 @@ class FlowLayout(QLayout):
 
 def _group(*widgets, spacing=4):
     w = QWidget()
-    w.setFixedHeight(30)               # every group the same height: rows line up
+    w.setFixedHeight(30)
     lay = QHBoxLayout(w)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(spacing)
@@ -2014,8 +1941,6 @@ def _slider(lo, hi, value, tip=""):
 
 
 class _Options(QWidget):
-    """The options column: captioned sections of labelled rows."""
-
     def __init__(self):
         super().__init__()
         self.lay = QVBoxLayout(self)
@@ -2063,8 +1988,6 @@ class _Options(QWidget):
 
 
 class Volume3DWindow(QWidget):
-    """The 3-D panel: a bar along the top, the view, and an options column that folds away. Follows the frame
-    shown on the map."""
     closed = Signal()
 
     def __init__(self, main, parent=None):
@@ -2082,7 +2005,7 @@ class Volume3DWindow(QWidget):
         self.gl = GLVolume()
         self.gl.height_units = main.settings["height_units"] or "kft"
         self.gl_host = QWidget.createWindowContainer(self.gl, self)
-        self.gl_host.setMinimumSize(120, 100)      # (a native window: never wider than its column)
+        self.gl_host.setMinimumSize(120, 100)
         self.gl_host.setFocusPolicy(Qt.StrongFocus)
         self.gl_host.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self._frame = None
@@ -2408,7 +2331,6 @@ class Volume3DWindow(QWidget):
 
     @staticmethod
     def _vis_to_slider(km):
-        # 0..100 -> 8 .. 200 km (logarithmic)
         return int(round((math.log(max(km, 8.0)) - math.log(8.0)) / (math.log(200.0) - math.log(8.0)) * 100))
 
     def _vis_km(self):
@@ -2436,7 +2358,6 @@ class Volume3DWindow(QWidget):
                 sl.setValue(int(round(val * kk)))
                 sl.blockSignals(False)
             if vals.get("moon", 0) > 0 and self.sun_el.value() > -6:
-                # moonlight only shows at night: put the sun below the horizon
                 self.sun.blockSignals(True)
                 self.sun.setCurrentIndex(max(0, self.sun.findData("custom")))
                 self.sun.blockSignals(False)
@@ -2474,7 +2395,7 @@ class Volume3DWindow(QWidget):
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
-        if self._opts_auto:                  # until chosen: beside the view when there's room for both
+        if self._opts_auto:
             want = self.width() >= 760
             if want == self.opt_area.isHidden():
                 self._set_options_visible(want, save=False)
@@ -2495,7 +2416,6 @@ class Volume3DWindow(QWidget):
         return a, b
 
     def _product_controls(self):
-        """Threshold slider and levels for the product (remembered per product)."""
         pid = self.pid()
         r = grid3d.RULES[pid]
         sc, off = self._scale()
@@ -2533,7 +2453,7 @@ class Volume3DWindow(QWidget):
         a, b = self._thr_range()
         v = a + (b - a) * self.thr.value() / 200.0
         sc, off = self._scale()
-        d = v * sc + off                              # snap to a round value in the units shown (25 dBZ, not 25.1)
+        d = v * sc + off
         span = abs(b - a) * abs(sc)
         q = 1.0 if span > 50 else 0.5 if span > 10 else 0.01
         return (round(d / q) * q - off) / sc
@@ -2567,13 +2487,11 @@ class Volume3DWindow(QWidget):
         self._apply_style_scale()
         self._look_changed()
         if self.colorby.currentData():
-            self.refresh()                     # (the colouring grid is only built for Surfaces)
+            self.refresh()
         if self.gl.grid is not None:
-            # realistic opens where you'd see it from in life: on the ground, a storm chaser's distance away
             self.gl.reset_view("ground" if style == "realistic" else "reset")
 
     def _apply_style_scale(self):
-        """Each style keeps its own height exaggeration (Realistic: true proportions to start with)."""
         z = float(self.cfg["real_zscale"] if self.style() == "realistic" else self.cfg["zscale"])
         self.zs.blockSignals(True)
         self.zs.setValue(int(round(z * 10)))
@@ -2582,7 +2500,6 @@ class Volume3DWindow(QWidget):
         self.gl.set_zscale(z)
 
     def _sun_at_hour(self, hour):
-        """(az, el) of the sun at a local time on the scan's day (today with no scan), or None."""
         try:
             from datetime import datetime, timedelta, timezone
             from zoneinfo import ZoneInfo
@@ -2774,7 +2691,6 @@ class Volume3DWindow(QWidget):
         self.refresh(force=True)
 
     def on_closed(self):
-        """Called when the 3-D panel is closed: forget the selected area (and its picture)."""
         self.box = None
         self._shown = None
         self._want = None
@@ -2782,7 +2698,7 @@ class Volume3DWindow(QWidget):
         self.gl.set_active(False)
         self.closed.emit()
 
-    def build(self):                  # (older callers)
+    def build(self):
         self.refresh(force=True)
 
     def _key(self, frames):
@@ -2796,18 +2712,15 @@ class Volume3DWindow(QWidget):
                 self.detail.currentData(), id(pal), extra, self._colorby_pid())
 
     def _colorby_pid(self):
-        """The product the surfaces are coloured by (built alongside), or None."""
         cb = self.colorby.currentData()
         return cb if (cb and cb != self.pid() and self.style() == "surfaces") else None
 
-    FALLBACK_S = 30 * 60          # a scan this close to the one on the map can stand in for it
-    MIN_TILTS = 3                 # fewer tilts than this (a live scan just starting) isn't much of a 3-D picture
+    FALLBACK_S = 30 * 60
+    MIN_TILTS = 3
 
     def _candidates(self, frame):
-        """Frames to build from, best first: the one on the map if it has Level II, then the nearest others that
-        do (earlier ones first: they're complete). The build takes the first with enough tilts."""
         if frame.has_level2() and not (frame.from_chunks and frame.live):
-            return [frame]                         # a whole scan: nothing else needed (keeps the cache key steady)
+            return [frame]
         frames = [f for f in (getattr(self.main.data, "frames", None) or []) if f is not None and f.has_level2()]
         out = [frame] if frame.has_level2() else []
         others = [f for f in frames if f is not frame and f.site == frame.site and frame.time is not None
@@ -2839,7 +2752,7 @@ class Volume3DWindow(QWidget):
             return
         cands = self._candidates(frame) if frame is not None else []
         if not cands:
-            if self._shown is not None:            # keep the last picture; just say why it isn't updating
+            if self._shown is not None:
                 self.status.setText(self._no_data_message(frame))
             else:
                 self.gl.set_message(self._no_data_message(frame))
@@ -2943,7 +2856,6 @@ class Volume3DWindow(QWidget):
             self._cache_bytes -= old.nbytes
 
     def _prefetch(self):
-        """While the loop plays: build the next frames' grids so the 3-D loop gets smooth."""
         frames = list(getattr(self.main.data, "frames", []) or [])
         if not frames or self._running is not None or self._cache_bytes > CACHE_BYTES * 0.85:
             return
@@ -2959,7 +2871,6 @@ class Volume3DWindow(QWidget):
                 return
 
     def _scan_sun(self, frame):
-        """(azimuth, elevation) of the sun at the radar at the scan time, or None."""
         try:
             from ..data.sites import get_site
             site = get_site(frame.site)
@@ -3006,7 +2917,6 @@ class Volume3DWindow(QWidget):
                             f"({nx}×{ny}×{nz}), {len(grid.elevations)} tilts, built in {grid.build_s:.1f} s.")
 
     def _fill_tilts(self, grid):
-        """The tilt list from the scan shown (keeping the chosen elevation, or the nearest one)."""
         els = sorted({round(float(e), 1) for e in grid.elevations})
         cur = self.tilt.currentData()
         if cur is None and self.cfg.get("tilt") is not None and self.tilt.count() <= 1:
@@ -3026,7 +2936,6 @@ class Volume3DWindow(QWidget):
         self._look_changed(save=False)
 
     def _floor(self, grid, pal):
-        """The lowest tilt (dimmed), map lines and towns for the floor."""
         sc = pal.data_scale(catalog.get(grid.pid).units) or 1.0
         base = grid.base
         rgba = pal.color_at(np.where(np.isfinite(base), base * sc + pal.offset, np.nan)).astype(np.float32)
@@ -3076,7 +2985,6 @@ class Volume3DWindow(QWidget):
             self.gl.grabFramebuffer().save(path)
 
     def save_turn(self, path=None, frames=None):
-        """A video (MP4) or animated GIF of the storm turning once round."""
         if self.gl.grid is None:
             self.status.setText("Pick a storm first (“Area”), then save the turning video.")
             return

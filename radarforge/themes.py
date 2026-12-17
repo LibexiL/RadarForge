@@ -1,20 +1,3 @@
-"""Themes: colours for the interface and the map.
-
-A theme is a small JSON file (``.rftheme``)::
-
-    {
-      "format": "radarforge-theme", "version": 1,
-      "name": "My theme", "dark": true,
-      "ui":  {"window": "#26272d", "accent": "#3c6ec8", ...},
-      "map": {"map_bg": "#08080c", "states": "#e1e1e1", "counties": "#69696980", ...},
-      "widths": {"states": 1.8, "counties": 1.0},
-      "fonts": {"city": {"family": "", "size": 9, "bold": false}, "site": {...}, "title": {...}}
-    }
-
-Colours are ``#rrggbb`` or ``#rrggbbaa``. Anything a file leaves out falls back to
-the default theme, so a theme can be as short as a couple of colours.
-User themes live in the ``themes`` folder inside the settings folder (see config.py).
-"""
 from __future__ import annotations
 
 import copy
@@ -66,7 +49,7 @@ DEFAULT = {
 
 _BUILTIN = [
     DEFAULT,
-    {"name": "RadarForge Classic", "dark": True,                  # the look before 1.22
+    {"name": "RadarForge Classic", "dark": True,
      "ui": {"window": "#26272d", "panel": "#1e1f24", "alt": "#2a2b31", "header": "#1f2025", "button": "#303138",
             "border": "#3a3c45", "text": "#e1e1e6", "dim": "#8d909b", "accent": "#3c6ec8", "accent_text": "#ffffff"},
      "map": {"map_gap": "#1f1f24", "panel_border": "#464650", "active_border": "#5a8cdc"}},
@@ -76,7 +59,7 @@ _BUILTIN = [
      "map": {"map_bg": "#05070d", "map_gap": "#121724", "counties": "#5a6478dc", "states": "#d8e0f0",
              "countries": "#c8d2e6", "roads": "#b4505ae6", "label_bg": "#0a0f1cc8", "active_border": "#4c8dff",
              "panel_border": "#2d3850", "site_88d": "#2f8f9d"}},
-    {"name": "GR Classic", "dark": True,
+    {"name": "Graphite", "dark": True,
      "ui": {"window": "#2d2d2d", "panel": "#232323", "alt": "#2b2b2b", "header": "#262626", "button": "#3a3a3a",
             "border": "#474747", "text": "#e6e6e6", "dim": "#9a9a9a", "accent": "#3a78c8", "accent_text": "#ffffff"},
      "map": {"map_bg": "#000000", "map_gap": "#262626", "states": "#ffffff", "countries": "#ffffff",
@@ -111,7 +94,6 @@ _BUILTIN = [
 
 
 # --------------------------------------------------------------------------- #
-# colours
 # --------------------------------------------------------------------------- #
 _HEX = re.compile(r"^#?([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$")
 
@@ -146,10 +128,8 @@ def css(text) -> str:
 
 
 # --------------------------------------------------------------------------- #
-# theme objects
 # --------------------------------------------------------------------------- #
 def normalize(theme: dict) -> dict:
-    """Fill a (possibly partial) theme from the default and check every value."""
     if not isinstance(theme, dict):
         raise ValueError("a theme must be a JSON object")
     out = copy.deepcopy(DEFAULT)
@@ -229,7 +209,11 @@ def all_themes() -> list:
     return themes
 
 
+RENAMED = {"GR Classic": "Graphite"}
+
+
 def find(name: str | None) -> dict:
+    name = RENAMED.get(name, name)
     for t in all_themes():
         if t["name"] == name:
             return t
@@ -259,7 +243,6 @@ def looks_like_theme(path) -> bool:
 
 
 def clean(theme: dict) -> dict:
-    """Theme as saved to disk (no internal keys)."""
     t = normalize(theme)
     return {"format": FORMAT, "version": 1, "name": t["name"], "dark": t["dark"],
             **({"author": t["author"]} if t.get("author") else {}),
@@ -277,7 +260,6 @@ def save_theme(theme: dict, path=None) -> str:
 
 
 def import_file(path) -> dict:
-    """Validate a theme file and copy it into the theme folder. Returns the theme."""
     t = load_file(path)
     names = {x["name"] for x in builtin_themes()}
     if t["name"] in names:
@@ -299,10 +281,8 @@ def delete_theme(theme: dict) -> bool:
 
 
 # --------------------------------------------------------------------------- #
-# applying
 # --------------------------------------------------------------------------- #
 def map_style(theme: dict):
-    """(role -> QColor, layer_style) for RadarView.set_colors()."""
     from .render.maps import LAYER_STYLE
     t = normalize(theme)
     colors = {k: qcolor(v) for k, v in t["map"].items()}
@@ -365,14 +345,13 @@ def apply_ui(app, theme: dict):
     if f.pointSizeF() > 10.0:
         f.setPointSizeF(10.0)
         app.setFont(f)
-    elif f.pointSizeF() <= 0 and f.pixelSize() > 13:      # (desktops that give the font size in pixels)
+    elif f.pointSizeF() <= 0 and f.pixelSize() > 13:
         f.setPixelSize(13)
         app.setFont(f)
     app.setStyleSheet(stylesheet(t))
 
 
 def _mix(a, b, f):
-    """Colour between a and b ((r, g, b, ...) tuples), f = 0..1 towards b."""
     return tuple(int(round(a[k] + (b[k] - a[k]) * f)) for k in range(3))
 
 
@@ -384,8 +363,6 @@ _ASSETS = {}
 
 
 def _assets(t: dict) -> dict:
-    """Small PNG pictures the stylesheet needs (tick, dot, arrow), drawn for this theme's colours and kept in
-    a temporary folder. (PNG rather than SVG: no image plugin needed, also in the packaged builds.)"""
     import hashlib
     import tempfile
     u = t["ui"]
@@ -434,15 +411,13 @@ def _assets(t: dict) -> dict:
         draw("dash", 32, dash)
         draw("arrow", 32, arrow(u["dim"]))
         draw("arrow_on", 32, arrow(u["text"]))
-    except Exception as exc:              # (no pictures: Qt's own drawing is used)
+    except Exception as exc:
         print("theme: couldn't draw the interface pictures:", exc)
     _ASSETS[key] = out
     return out
 
 
 def stylesheet(t: dict) -> str:
-    """The interface's look: roomy but not chunky, flat, hairline borders; on / selected things are a soft tint of the accent
-    with accent-coloured text, rather than solid blocks of colour."""
     u = t["ui"]
     dark = bool(t.get("dark", True))
     c = {k: css(v) for k, v in u.items()}

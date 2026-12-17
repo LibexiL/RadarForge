@@ -1,5 +1,3 @@
-"""1.20: model GRIB2 decoding and fields, winter (precipitation type, snowfall files), tropical parsers and
-arrival times, county-shaded alerts, winter storm reports (no network)."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -26,18 +24,16 @@ def test_lambert_packings_match_eccodes():
     truth = np.load(DATA / "model_packings_truth.npz")
     grids = grib2.decode_all(raw)
     assert len(grids) == 5
-    for g in grids[:4]:                                        # simple+bitmap, complex, spatial diff order 1 and 2
+    for g in grids[:4]:
         assert g.lcc is not None and (g.ni, g.nj) == (60, 40)
         assert (np.isnan(g.values) == truth["miss"]).all()
         assert np.nanmax(np.abs(g.values - truth["truth"])) < 0.07     # (the packing keeps 1/8 K)
-        # eccodes' own latitudes / longitudes land exactly on the grid points
         r, c = g.index(truth["lats"], truth["lons"])
         jj, ii = np.meshgrid(np.arange(0, 40, 7), np.arange(0, 60, 9), indexing="ij")
         assert np.abs(r - jj).max() < 1e-3 and np.abs(c - ii).max() < 1e-3
-    gfs = grids[4]                                             # global lat/lon, complex + spatial differencing
+    gfs = grids[4]
     assert (gfs.ni, gfs.nj) == tuple(truth["gfs_shape"][::-1])
     assert np.abs(gfs.values.ravel()[:1000] - truth["gfs"]).max() < 1e-3
-    # a global grid wraps across the dateline / prime meridian when sampled
     v = gfs.sample(np.array([10.0, 10.0]), np.array([179.9, -179.9]), bilinear=True)
     assert np.isfinite(v).all()
 
@@ -78,7 +74,6 @@ def test_parse_idx_and_find():
 
 
 def _fake_run(monkeypatch, fields):
-    """Serves a small Lambert-grid "model run" from the packings file: each (var, level, fcst) is one message."""
     msg = list(grib2.messages((DATA / "model_packings.grib2").read_bytes()))[2]
     data, lines, off = b"", [], 0
     for i, (var, level, fc) in enumerate(fields, 1):
@@ -111,7 +106,6 @@ def test_compute_fields(monkeypatch):
     assert np.nanmax(np.abs(sh.value - np.hypot(truth, truth) * models.MS2KT)) < 0.5   # (rotated to earth winds)
     stp = models.compute("hrrr", run, 2, "stp")
     assert stp.valid == run + timedelta(hours=2) and np.isfinite(stp.value[~np.isnan(stp.value)]).all()
-    # every value is 0 here: T = Td gives a cloud base at the ground, and CAPE ~ 250 J/kg
     assert np.nanmax(stp.value) == pytest.approx(np.nanmax((truth / 1500) * (truth / 150) * 1.5), rel=0.01)
     h5 = models.compute("hrrr", run, 2, "h500")
     assert {"z", "u", "v"} <= set(h5.extra)
@@ -122,7 +116,6 @@ def test_compute_fields(monkeypatch):
 
 
 def test_accumulated_buckets(monkeypatch):
-    """GFS-style buckets: 0-3 at hour 3, 0-6 at hour 6, 6-9 at hour 9 -> each step's own amount."""
     g = grib2.decode(list(grib2.messages((DATA / "model_packings.grib2").read_bytes()))[2])
     rows = {3: [models.IdxEntry(1, 0, 9, "APCP", "surface", "0-3 hour acc fcst")],
             6: [models.IdxEntry(1, 0, 9, "APCP", "surface", "0-6 hour acc fcst")],
@@ -165,7 +158,6 @@ def test_ptype_values():
 
 
 def test_ptype_hours_skip_the_analysis_first():
-    # the analysis has no precipitation types: the newest forecast valid at the hour comes first
     c = winter._hours_for(utc(2026, 11, 26, 1, 48))
     assert c[0] == (utc(2026, 11, 26, 1), 1) and c[-1] == (utc(2026, 11, 26, 2), 0)
     assert all(run + timedelta(hours=fh) == utc(2026, 11, 26, 2) for run, fh in c)
@@ -180,14 +172,14 @@ def test_wet_bulb():
 def test_ptype_classify():
     n = 40
     t2 = np.full((n, n), 274.0, np.float32)            # ~33.5 °F everywhere
-    td = np.full((n, n), 271.0, np.float32)            # dry enough for a wet bulb near freezing: snow
+    td = np.full((n, n), 271.0, np.float32)
     snow = np.zeros((n, n), np.float32)
     snow[:5, :5] = 1                                   # the model snows in one corner only
     rain = np.zeros((n, n), np.float32)
     codes = winter.classify(t2, td, {"csnow": snow, "crain": rain}, 2.0)
     assert codes[0, 0] == winter.SNOW
     assert codes[10, 10] == winter.SNOW                 # carried to the radar's echoes nearby
-    assert codes[n - 1, n - 1] == winter.SNOW           # beyond reach: the wet bulb says snow
+    assert codes[n - 1, n - 1] == winter.SNOW
     warm = np.full((n, n), 280.0, np.float32)
     codes = winter.classify(warm, warm - 1, {"csnow": snow}, 2.0)
     assert codes[0, 0] == winter.SNOW and codes[10, 10] == winter.RAIN   # model snow isn't carried into 45 °F air
@@ -234,7 +226,6 @@ def test_area_alerts_from_county_codes(monkeypatch):
     assert len(alerts) == 1 and alerts[0].is_area and len(alerts[0].rings) == 2
     assert alerts[0].variant == "WSW" and W.EVENT_GROUP["Winter Storm Warning"] == "WIN"
     assert W.EVENT_GROUP["Hurricane Warning"] == "TRO" and W.STYLES["Hurricane Warning"][2] > 0
-    # storm-based warnings still draw above the county-based ones
     assert W.VARIANT["SVR"][4] > W.VARIANT["HUW"][4] > W.VARIANT["WWY"][4]
 
 
@@ -263,7 +254,7 @@ def test_forecast_points_and_arrival():
     st = tr.parse_current(CURRENT)[0]
     st.forecast = pts
     st.radii = [(tau, 34, {"ne": 150, "se": 150, "sw": 120, "nw": 120}, adv + timedelta(hours=tau)) for tau in (0, 12, 24, 36)]
-    a = tr.arrival(st, 29.95, -90.07)                      # New Orleans
+    a = tr.arrival(st, 29.95, -90.07)
     assert a["closest_km"] < 60 and adv + timedelta(hours=20) < a["closest_time"] < adv + timedelta(hours=32)
     assert a["ts_arrive"] is not None and a["ts_arrive"] < a["closest_time"]
     cone = tr.cone_polygon(pts, "AL")
@@ -275,7 +266,7 @@ def test_adeck_newest_cycles():
     for cyc, off in (("2026091012", 0.0), ("2026091018", 0.5)):
         for tau in (0, 12, 24):
             lines.append(f"AL, 14, {cyc}, 03, AVNO, {tau:3d}, {270 + tau + int(off * 10)}N, 0890W, 90, 960, HU")
-    lines.append("AL, 14, 2026090100, 03, NVGM,   0, 200N, 0700W, 30, 1005, TD")     # an old run: dropped
+    lines.append("AL, 14, 2026090100, 03, NVGM,   0, 200N, 0700W, 30, 1005, TD")
     aids = tr.parse_adeck("\n".join(lines))
     cyc, pts = aids["AVNO"]
     assert cyc == utc(2026, 9, 10, 18) and pts[1].lat == pytest.approx(28.7) and pts[0].lon == pytest.approx(-89.0)

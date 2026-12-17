@@ -1,15 +1,3 @@
-"""GLSL for the 3-D view (tools/volume3d.py).
-
-Programs:
-  TRI_VS + BG_FS        the dark gradient behind the analysis styles
-  TRI_VS + SKY_FS       realistic style: sky, sun and the ground (fields, section roads, wet ground, cloud shadows)
-  TRI_VS + LIGHT_FS     one layer of the light volume: optical depth towards the light and straight up, for
-                        every cell of a coarser copy of the grid (shadows and ambient occlusion, all styles)
-  TRI_VS + RAY_FS       the ray marcher: Volume, Surfaces and Realistic
-  SCENE_VS + SCENE_FS   floor, map lines and the box frame
-  TRI_VS + PRESENT_FS   copies a reduced-resolution frame to the window
-"""
-
 TRI_VS = """
 #version 330 core
 out vec2 v_uv;

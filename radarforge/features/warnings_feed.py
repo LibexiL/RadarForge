@@ -1,5 +1,3 @@
-"""NWS warnings and watches from the network: fetching and parsing them (live: api.weather.gov, archive and
-history: IEM), the warning text, and local storm reports. The overlay that draws them is in warnings.py."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -47,15 +45,11 @@ class Alert:
         self.area = area
         self.tags = list(tags)
         self.uid = uid or f"{event}|{office}|{issued}"
-        self.key = key or self.uid          # the same for every update of one warning (VTEC)
-        self.action = action                # VTEC action: NEW, CON, EXT, CAN, EXP...
-        # for the details panel: {"description", "instruction", "headline", "facts": [(label, value)],
-        # "motion": (from_deg, kt) | None, "iem": {...} (archive: where its text can be downloaded)}
+        self.key = key or self.uid
+        self.action = action
         self.info = info or {}
-        # when this polygon applies: (from, until). Iowa State's archive has one piece per polygon (a warning's
-        # update can shrink it); live alerts are valid from issue to expiry
         self.valid = (issued, expires)
-        self._path = None           # (projection, QPainterPath in km): a county-based alert's merged outline
+        self._path = None
 
     @property
     def is_area(self):
@@ -77,7 +71,7 @@ def _rings(geom):
     c = geom.get("coordinates") or []
     polys = [c] if t == "Polygon" else c if t == "MultiPolygon" else []
     out = []
-    for poly in polys:                       # (each polygon's outer ring; empty or broken ones are skipped)
+    for poly in polys:
         try:
             ring = np.asarray(poly[0], float)
         except (IndexError, TypeError, ValueError):
@@ -94,21 +88,18 @@ def _t(s):
         t = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)      # (a time without an offset is UTC)
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
-# warnings that can't wait: checked on their own every few seconds (a small request), the rest once a minute
 URGENT_EVENTS = ("Tornado Warning", "Severe Thunderstorm Warning", "Flash Flood Warning", "Extreme Wind Warning",
                  "Special Marine Warning", "Snow Squall Warning", "Dust Storm Warning", "Tornado Watch",
                  "Severe Thunderstorm Watch")
 URGENT_SET = set(URGENT_EVENTS) | {"Tornado Emergency", "Flash Flood Emergency"}
-# Iowa State's live storm-based warnings (it reads the NWS text feed directly: often a minute or more ahead of
-# api.weather.gov)
 IEM_SBW_PHENOMENA = {"TO", "SV", "FF", "MA", "EW", "SQ", "DS"}
 
 
 class FilterRejected(Exception):
-    """api.weather.gov didn't accept the event filter (then the full list is used instead)."""
+    pass
 
 
 def fetch_live_alerts(county_polys: dict, events=None, session=None) -> list:
@@ -123,7 +114,6 @@ def fetch_live_alerts(county_polys: dict, events=None, session=None) -> list:
 
 
 def fetch_iem_active(session=None, now=None) -> list:
-    """The storm-based warnings in force right now from Iowa State (one per warning: its newest polygon)."""
     r = (session or requests).get(IEM_SBW, headers={"User-Agent": UA["User-Agent"]}, timeout=20)
     r.raise_for_status()
     return iem_active(r.json(), now)
@@ -149,9 +139,6 @@ def iem_active(js: dict, now=None) -> list:
 
 
 def merge_alerts(full, fast, iem, fast_newer=True) -> list:
-    """One list from the three live sources. The urgent warnings come from the quick check when it is newer than
-    the full list; a warning Iowa State has but the NWS service doesn't list yet is added (and one it shows
-    upgraded - a tornado warning becoming observed - takes the higher threat until the NWS catches up)."""
     if fast is not None and fast_newer:
         out = [a for a in full if a.event not in URGENT_SET] + list(fast)
     else:
@@ -161,7 +148,7 @@ def merge_alerts(full, fast, iem, fast_newer=True) -> list:
     for a0 in iem or ():
         k = event_key(a0.key)
         i = have.get(k)
-        a = copy.copy(a0)                    # (the source list is merged again on every check: never edited)
+        a = copy.copy(a0)
         a.info = dict(a0.info)
         if i is None:
             a.hover = a.hover + "\n(from Iowa State's live feed: the NWS alert service hasn't listed it yet)"
@@ -181,7 +168,7 @@ def parse_live_alerts(js: dict, county_polys: dict) -> list:
     out = []
     for f in (js.get("features") or []) if isinstance(js, dict) else []:
         if not isinstance(f, dict):
-            continue                                  # (a malformed entry: skipped, not fatal)
+            continue
         p = f.get("properties") or {}
         ev = p.get("event", "")
         params = p.get("parameters") or {}
@@ -233,7 +220,6 @@ def parse_live_alerts(js: dict, county_polys: dict) -> list:
     return out
 
 
-# NWS impact tags shown in the details panel: (parameter, label, unit added when the value has none)
 LIVE_FACTS = (("tornadoDetection", "Tornado", ""), ("tornadoDamageThreat", "Tornado damage threat", ""),
               ("maxHailSize", "Hail", " in"), ("hailThreat", "Hail threat", ""),
               ("maxWindGust", "Wind gusts", ""), ("windThreat", "Wind threat", ""),
@@ -242,7 +228,6 @@ LIVE_FACTS = (("tornadoDetection", "Tornado", ""), ("tornadoDamageThreat", "Torn
 
 
 def alert_title(a) -> str:
-    """'Tornado Warning – PDS', 'Severe Thunderstorm Warning – Considerable', 'Tornado Watch'…"""
     label = VARIANT[a.variant][2]
     if " - " in label:
         extra = label.split(" - ", 1)[1]
@@ -273,7 +258,6 @@ def live_facts(params: dict) -> list:
 
 
 def storm_motion(text: str):
-    """(from_deg, kt) from a VTEC motion line "TIME...MOT...LOC" (e.g. "...STORM...229DEG...35KT..."), or None."""
     import re
     m = re.search(r"(\d{1,3})DEG\.\.\.(\d{1,3})KT", text or "", re.I)
     return (int(m.group(1)) % 360, int(m.group(2))) if m else None
@@ -287,15 +271,12 @@ def _iso(t: datetime) -> str:
 
 
 def fetch_archive_alerts(ts: datetime) -> list:
-    """Warnings (and watches) in force at one time, from Iowa State's archive."""
     r = requests.get(IEM_SBW, params={"ts": ts.strftime("%Y-%m-%dT%H:%M:%SZ")}, headers=UA, timeout=30)
     r.raise_for_status()
     return parse_iem_sbw(r.json())
 
 
 def fetch_alert_history(start: datetime, end: datetime) -> list:
-    """Every warning polygon in force at some time between start and end (a loop's span), each with the time
-    it applied: going through the loop then shows each scan the warnings of its own time, polygons as they were."""
     r = requests.get(IEM_SBW, params={"sts": _iso(start), "ets": _iso(end)}, headers=UA, timeout=40)
     r.raise_for_status()
     return parse_iem_sbw(r.json())
@@ -305,7 +286,7 @@ def parse_iem_sbw(js: dict) -> list:
     out = []
     for f in (js.get("features") or []) if isinstance(js, dict) else []:
         if not isinstance(f, dict):
-            continue                                  # (a malformed entry: skipped, not fatal)
+            continue
         p = f.get("properties") or {}
         ev = VTEC_EVENT.get((p.get("phenomena"), p.get("significance")))
         if ev is None:
@@ -343,7 +324,7 @@ def parse_iem_sbw(js: dict) -> list:
         end = _t(p.get("polygon_end"))
         expire = _t(p.get("expire")) or end
         if end is None or begin is None or end <= begin:
-            end = expire                       # (the archive has the odd polygon that ends before it begins)
+            end = expire
         key = f"{p.get('wfo')}.{p.get('phenomena')}.{p.get('significance')}.{p.get('eventid')}"
         a = Alert(ev, rings, hover, issue or begin, expire, p.get("wfo") or "", f"#{p.get('eventid')}", short,
                   f"{key}@{p.get('polygon_begin') or ''}", variant, key, str(p.get("status") or ""),
@@ -354,8 +335,6 @@ def parse_iem_sbw(js: dict) -> list:
 
 
 def event_key(key: str) -> tuple:
-    """A warning's identity whatever the source: ('OUN', 'TO', 'W', 42) from 'KOUN.TO.W.0042' (NWS) or
-    'OUN.TO.W.42' (Iowa State). Watches are numbered nationally, so the office is left out for them."""
     try:
         office, ph, sig, etn = key.split("@")[0].split(".")[:4]
         return ("" if sig == "A" else office[-3:].upper(), ph, sig, int(etn))
@@ -367,7 +346,6 @@ IEM_EVENT = "https://mesonet.agron.iastate.edu/json/vtec_event.py"
 
 
 def fetch_warning_text(iem: dict) -> str:
-    """The warning's text and its updates (severe weather statements), from Iowa State's VTEC archive."""
     r = requests.get(IEM_EVENT, params=iem, headers={"User-Agent": UA["User-Agent"]}, timeout=20)
     r.raise_for_status()
     return warning_text(r.json())
@@ -387,7 +365,6 @@ def warning_text(js: dict) -> str:
 
 
 def fetch_lsr(start: datetime, end: datetime, lat0=None, lon0=None, radius_deg=5.0) -> list:
-    """NWS local storm reports between start and end (the feed covers the whole country)."""
     params = {"sts": start.strftime("%Y-%m-%dT%H:%MZ"), "ets": end.strftime("%Y-%m-%dT%H:%MZ")}
     r = requests.get(feeds.LSR_URL, params=params, headers=UA, timeout=30)
     r.raise_for_status()
@@ -395,7 +372,6 @@ def fetch_lsr(start: datetime, end: datetime, lat0=None, lon0=None, radius_deg=5
 
 
 def fetch_sn_reports() -> list:
-    """Spotter Network reports (recent, live only)."""
     r = requests.get(feeds.SN_REPORTS, headers={"User-Agent": UA["User-Agent"]}, timeout=20)
     r.raise_for_status()
     return feeds.parse_sn_reports(r.text)

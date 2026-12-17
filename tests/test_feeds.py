@@ -1,4 +1,3 @@
-"""Storm chasers, storm reports, SPC and storm-track tests (no network)."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -123,7 +122,6 @@ def test_storm_track_maths():
 
 
 def test_track_tool_and_new_ui(tmp_path):
-    """The storm track tool, favourites and location in the real window classes (offscreen)."""
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
     from radarforge.config import Settings

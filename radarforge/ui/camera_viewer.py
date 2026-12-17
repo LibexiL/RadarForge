@@ -1,5 +1,3 @@
-"""Camera window: live video from a street camera when it has a stream, otherwise its picture (refreshed every
-minute). One camera or a few at the same spot; some have several views."""
 from __future__ import annotations
 
 import threading
@@ -14,7 +12,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QPushBut
 from ..features.bglayer import UA
 
 REFRESH_MS = 60_000
-STALL_MS = 25_000          # a stream that hasn't started by then is given up on, and the picture shown
+STALL_MS = 25_000
 
 
 class _Relay(QObject):
@@ -22,7 +20,6 @@ class _Relay(QObject):
 
 
 def _multimedia():
-    """(QMediaPlayer, QVideoWidget) classes, or None when Qt Multimedia isn't available."""
     try:
         from PySide6.QtMultimedia import QMediaPlayer
         from PySide6.QtMultimediaWidgets import QVideoWidget
@@ -32,7 +29,7 @@ def _multimedia():
 
 
 class CameraViewer(QDialog):
-    prefer_video = True                  # live video first when a camera has it (remembered while the app runs)
+    prefer_video = True
 
     def __init__(self, main, cameras: list):
         super().__init__(main)
@@ -74,7 +71,7 @@ class CameraViewer(QDialog):
             self.video.setStyleSheet("background:#000;")
             self.video.setMinimumSize(320, 200)
             self.stack.addWidget(self.video)
-            self.player = QMediaPlayer(self)            # no audio output: traffic cameras are silent anyway
+            self.player = QMediaPlayer(self)
             self.player.setVideoOutput(self.video)
             self.player.errorOccurred.connect(self._video_error)
             self.player.mediaStatusChanged.connect(self._video_status)
@@ -121,7 +118,6 @@ class CameraViewer(QDialog):
         return max(0, self.view_pick.currentIndex())
 
     def _stream(self):
-        """The live stream for the camera and view on screen, if it has one that plays here."""
         url = self.cam().video(self._vi())
         return url if url and self.player is not None and url not in self._video_failed else ""
 
@@ -139,7 +135,6 @@ class CameraViewer(QDialog):
         self._show()
 
     def _show(self):
-        """Live video when there is a stream and it's wanted, otherwise the picture."""
         url = self._stream()
         video = bool(url) and CameraViewer.prefer_video
         self.mode.setVisible(bool(url))
@@ -196,7 +191,7 @@ class CameraViewer(QDialog):
         elif status == S.InvalidMedia:
             self._video_error(None, "the stream couldn't be read")
         elif status == S.EndOfMedia and self._video_url:
-            self._refresh()                             # a live stream that ended: start it again
+            self._refresh()
 
     def _video_error(self, _err, msg):
         url = self._video_url

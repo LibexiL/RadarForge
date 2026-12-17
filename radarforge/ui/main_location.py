@@ -1,4 +1,3 @@
-"""Favourite radars, my location and warning alerts for it."""
 from __future__ import annotations
 
 import math
@@ -16,8 +15,6 @@ from ..products.geometry import aeqd_forward
 
 
 class LocationMixin:
-    """Part of MainWindow: favourite radars, my location and warning alerts for it."""
-
     def _favorites(self):
         return [s for s in (self.settings["favorite_sites"] or []) if get_site(s)]
 
@@ -103,7 +100,6 @@ class LocationMixin:
             ps.selectAll()
 
     def go_to_place(self, p):
-        """Zoom to a place from the search box (switching radar if it's far away) and mark it."""
         from .panels import _zoom_to
         self.go_to_latlon(p["lat"], p["lon"])
         v = self.view
@@ -129,7 +125,6 @@ class LocationMixin:
             self.view.update()
 
     def go_to_latlon(self, lat, lon, zoom=3.0):
-        """Centre the map on a point (switching to its nearest radar if it's far from this one)."""
         s = get_site(self.data.site_id)
         if s is not None and self.settings["go_to_nearest_radar"]:
             near = nearest_site(lat, lon)
@@ -182,8 +177,6 @@ class LocationMixin:
                    for loc in (self.settings["saved_locations"] or []))
 
     def _check_location_alerts(self):
-        """Alerts for saved locations (live data): warnings / watches covering them, storm reports and lightning
-        nearby. Each warning alerts once, and again only when it's upgraded (e.g. to PDS or an emergency)."""
         if self.data.mode != "live":
             return
         locs = [alerts.normalise(loc) for loc in (self.settings["saved_locations"] or [])]

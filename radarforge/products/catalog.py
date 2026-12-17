@@ -1,4 +1,3 @@
-"""Product catalog: every product a panel can display."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,10 +9,10 @@ class ProductDef:
     name: str
     short: str
     category: str
-    kind: str            # 'moment' | 'derived' | 'volume' | 'l3' | 'l3tilt'
+    kind: str
     units: str           # storage units
     palette: str
-    moment: str | None = None     # Level II moment used
+    moment: str | None = None
     l3: str | None = None         # Level III AWIPS code or family letter
     tilted: bool = True
     smooth: bool = True
@@ -22,7 +21,6 @@ class ProductDef:
     description: str = ""
 
     def l3_code(self, tilt_index: int) -> str | None:
-        """The Level III product code; for a per-tilt product [tilt_index] is the slice (see L3_SLICES)."""
         if self.kind == "l3":
             return self.l3
         if self.kind == "l3tilt":
@@ -30,7 +28,6 @@ class ProductDef:
         return None
 
     def l3_slices(self) -> list:
-        """The slices this per-tilt Level III product comes in (indexes into L3_SLICES)."""
         have = _SLICES_FOR.get(self.l3, L3_SLICES)
         return [i for i, s in enumerate(L3_SLICES) if s in have]
 
@@ -39,7 +36,6 @@ class ProductDef:
         return min(self.l3_slices(), key=lambda i: abs(L3_SLICE_ELEVS[i] - elev))
 
     def l3_candidates(self, tilt_index: int) -> list:
-        """Primary code plus legacy equivalents (N0Q for N0B, N0U for N0G)."""
         code = self.l3_code(tilt_index)
         if code is None:
             return []
@@ -52,16 +48,12 @@ class ProductDef:
 
 _LEGACY = {"B": ("Q", "R"), "G": ("U", "V")}
 
-# Level III per-tilt products come in slices, lowest first: N0, NA, N1, NB, N2, N3 (e.g. N0B, NAB, N1B…). Their
-# elevations in the usual storm scan patterns (VCP 12 / 212 / 215); clear-air patterns put N1 … N3 higher, which
-# is why the panels go by each product's own elevation once it is in.
 L3_SLICES = ("0", "A", "1", "B", "2", "3")
 L3_SLICE_ELEVS = (0.5, 0.9, 1.3, 1.8, 2.4, 3.1)
-_SLICES_FOR = {"G": ("0", "A", "1"), "S": ("0", "1", "2", "3")}     # super-res velocity: three; SRV: no NA / NB
+_SLICES_FOR = {"G": ("0", "A", "1"), "S": ("0", "1", "2", "3")}
 
 P = ProductDef
 PRODUCTS = [
-    # --- Level II base moments -------------------------------------------------
     P("REF", "Base Reflectivity", "BR", "Base", "moment", "dBZ", "REF", "REF"),
     P("VEL", "Base Velocity", "BV", "Base", "moment", "m/s", "VEL", "VEL"),
     P("SW", "Spectrum Width", "SW", "Base", "moment", "m/s", "SW", "SW"),
@@ -69,7 +61,6 @@ PRODUCTS = [
     P("CC", "Correlation Coefficient", "CC", "Dual-Pol", "moment", "", "CC", "RHO", decimals=3),
     P("PHI", "Differential Phase", "PHI", "Dual-Pol", "moment", "deg", "PHI", "PHI"),
     P("CFP", "Clutter Filter Power Removed", "CFP", "Base", "moment", "dB", "CFP", "CFP"),
-    # --- per-tilt derived --------------------------------------------------------
     P("SRV", "Storm Relative Velocity", "SRV", "Derived", "derived", "m/s", "VEL", "VEL",
       description="Velocity minus the storm-motion component along each radial."),
     P("DVEL", "Dealiased Velocity", "DV", "Derived", "derived", "m/s", "VEL", "VEL",
@@ -83,7 +74,6 @@ PRODUCTS = [
     P("PTYPE", "Precipitation Type Reflectivity", "PType", "Derived", "derived", "dBZ", "PTYPE", "REF", smooth=False,
       description="Reflectivity coloured by what's falling – rain, snow, sleet or freezing rain – from the HRRR's "
                   "newest forecast for the hour of the scan."),
-    # --- volume products ---------------------------------------------------------
     P("CREF", "Composite Reflectivity", "CR", "Volume", "volume", "dBZ", "REF", tilted=False),
     P("ET18", "Echo Tops (18 dBZ)", "ET", "Volume", "volume", "kft", "ET", tilted=False),
     P("ET30", "Echo Tops (30 dBZ)", "ET30", "Volume", "volume", "kft", "ET", tilted=False),
@@ -94,7 +84,6 @@ PRODUCTS = [
       decimals=2),
     P("POSH", "Probability of Severe Hail", "POSH", "Volume", "volume", "%", "POSH", tilted=False,
       decimals=0),
-    # --- Level III, per tilt -----------------------------------------------------
     P("L3B", "L3 Super-Res Reflectivity", "N0B", "Level III", "l3tilt", "dBZ", "REF", l3="B"),
     P("L3G", "L3 Super-Res Velocity", "N0G", "Level III", "l3tilt", "m/s", "VEL", l3="G"),
     P("L3S", "L3 Storm Relative Velocity", "N0S", "Level III", "l3tilt", "m/s", "VEL", l3="S",
@@ -105,7 +94,6 @@ PRODUCTS = [
     P("L3K", "L3 Specific Diff. Phase", "N0K", "Level III", "l3tilt", "deg/km", "KDP", l3="K", decimals=2),
     P("L3H", "L3 Hydrometeor Classification", "N0H", "Level III", "l3tilt", "class", "HCA", l3="H",
       smooth=False, categorical=True, decimals=0),
-    # --- Level III, single -------------------------------------------------------
     P("L3DVL", "L3 Digital VIL", "DVL", "Level III", "l3", "kg/m2", "VIL", l3="DVL", tilted=False),
     P("L3EET", "L3 Enhanced Echo Tops", "EET", "Level III", "l3", "kft", "ET", l3="EET", tilted=False),
     P("L3HHC", "L3 Hybrid Hydrometeor Class", "HHC", "Level III", "l3", "class", "HCA", l3="HHC",
@@ -126,7 +114,6 @@ PRODUCTS = [
 
 BY_ID = {p.id: p for p in PRODUCTS}
 
-# Level III graphic overlays (drawn on every panel when enabled)
 L3_OVERLAYS = {
     "storm_tracks": ("NST", "Storm tracks (SCIT)"),
     "hail": ("NHI", "Hail index"),
@@ -137,7 +124,6 @@ CATEGORIES = ["Base", "Dual-Pol", "Derived", "Volume", "Level III"]
 
 
 def l3_fallbacks(code: str) -> list:
-    """Older codes carrying the same data, tried when a radar/date has no `code` (N0B -> N0Q, N0R)."""
     if code and len(code) == 3 and code[0] == "N" and code[2] in _LEGACY:
         return [code[:2] + alt for alt in _LEGACY[code[2]]]
     return []

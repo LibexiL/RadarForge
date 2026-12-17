@@ -1,4 +1,3 @@
-"""Mouse tools: storm track, measure, cross section, 3-D; storm motion and the storm table."""
 from __future__ import annotations
 
 import math
@@ -11,8 +10,6 @@ from .dialogs import StormMotionDialog
 
 
 class StormToolsMixin:
-    """Part of MainWindow: mouse tools: storm track, measure, cross section, 3-D; storm motion and the storm table."""
-
     def set_tool(self, tool):
         self.view.set_tool(tool)
         for a in self.tool_group.actions():
@@ -29,7 +26,6 @@ class StormToolsMixin:
                              "(right-click for options, Esc twice to clear)")
 
     def _escape(self):
-        """Esc: back to pan; pressed again, clears the measurement, the storm track and the search marker."""
         ps = getattr(self, "place_search", None)
         if ps is not None and ps.hasFocus():
             if ps.comp.popup().isVisible():
@@ -49,7 +45,6 @@ class StormToolsMixin:
         return f.time if f is not None and getattr(f, "time", None) else datetime.now(timezone.utc)
 
     def _track_default(self, x, y, minutes):
-        """Where the storm motion (Storm motion…) takes a storm at x, y in `minutes`."""
         heading = math.radians((float(self.settings["storm_motion_dir"]) + 180.0) % 360.0)
         kts = float(self.settings["storm_motion_kts"]) or 30.0
         d = kts * 1.852 * minutes / 60.0
@@ -93,7 +88,6 @@ class StormToolsMixin:
         self.set_storm_motion((heading + 180) % 360, kmh / 1.852, "the track")
 
     def set_storm_motion(self, from_deg, kts, source=None):
-        """Storm motion used by SRV and the track tool (direction it moves FROM, knots)."""
         self.settings["storm_motion_dir"] = float(round(from_deg) % 360)
         self.settings["storm_motion_kts"] = float(round(kts))
         self.settings.save()

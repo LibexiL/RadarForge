@@ -1,4 +1,3 @@
-"""Bundled basemap layers, projected to the radar-centred frame."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,7 +9,6 @@ from ..products.geometry import aeqd_forward
 
 ASSET = Path(__file__).resolve().parent.parent / "assets" / "maps.npz"
 
-# name -> (label, rgba, width px, min px-per-km to show)
 LAYER_STYLE = {
     "lakes": ("Lakes", (70, 110, 170, 200), 1.0, 0.0),
     "countries": ("Countries / coast", (215, 215, 215, 255), 1.8, 0.0),
@@ -25,7 +23,7 @@ DRAW_ORDER = ["lakes", "counties", "roads2", "roads", "states", "countries"]
 @dataclass
 class ProjectedLayer:
     name: str
-    segments: np.ndarray       # float32 (n*2, 2) GL_LINES vertex pairs (km)
+    segments: np.ndarray
     bbox: tuple
 
 
@@ -55,7 +53,6 @@ class MapData:
             near = (np.abs(lat - lat0) < dlat) & (np.abs(((lon - lon0 + 180) % 360) - 180) < dlon)
             x, y = aeqd_forward(lat, lon, lat0, lon0)
             xy = np.stack([x, y], 1).astype(np.float32)
-            # segment i connects point i -> i+1 unless i+1 starts a new line
             n = len(pts)
             if n < 2:
                 continue
@@ -75,9 +72,6 @@ class MapData:
             self.city_pop = self.raw["city_pop"]
 
     def county_polygons(self):
-        """{fips: [lon/lat array]} for county-based alerts (watches, winter, tropical). Built once: the same
-        arrays every time, so alerts made from them can be recognised (and their drawing reused) after a
-        refresh."""
         if getattr(self, "_county_polys", None) is not None:
             return self._county_polys
         if "counties_pts" not in self.raw:

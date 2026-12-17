@@ -1,4 +1,3 @@
-"""Radar site table."""
 from __future__ import annotations
 
 import json
@@ -23,7 +22,6 @@ class Site:
 
     @property
     def l3_id(self) -> str:
-        """Three-letter id used by Level III products (KTLX -> TLX)."""
         return self.id[1:] if len(self.id) == 4 else self.id
 
     @property

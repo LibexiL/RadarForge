@@ -1,5 +1,3 @@
-"""Model maps open and step quickly: the run search runs in parallel, the run list is remembered, and the
-look-ahead downloads a field's inputs without decoding them."""
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -23,7 +21,6 @@ def test_run_search_is_parallel_and_remembered(monkeypatch, tmp_path):
     took = time.perf_counter() - t
     assert [r.hour for r, _h in out] == [12, 11, 10, 9]
     assert len(calls) >= 5 and took < 0.8, f"{len(calls)} listings took {took:.2f}s"
-    # a live search is kept on disk, so the next time the model opens it has a run straight away
     monkeypatch.setattr(models, "_RUNS", {})
     real_now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
     models.save_runs(hrrr, [(real_now - timedelta(hours=1), [0, 1, 2])])
@@ -84,7 +81,6 @@ def test_colour_lookup_matches_the_stops():
 
 
 def test_fetch_entries_coalesces_neighbours(monkeypatch, tmp_path):
-    """U and V (next to each other in the file) come in one request; a far-away piece in its own."""
     monkeypatch.setattr(models, "_cache_dir", lambda: tmp_path)
     rows = models.parse_idx("1:0:d=2026111100:CAPE:surface:2 hour fcst:\n"
                             "2:1000:d=2026111100:UGRD:10 m above ground:2 hour fcst:\n"
@@ -103,11 +99,10 @@ def test_fetch_entries_coalesces_neighbours(monkeypatch, tmp_path):
     hrrr = models.MODELS["hrrr"]
     n = models.fetch_entries(hrrr, run, 2, [rows[1], rows[2], rows[4]])
     assert n == 2 and sorted(calls) == [(1000, 2199), (9000000, None)]
-    # each piece landed in the cache under its own name, byte-exact
     assert models.get_message(hrrr, run, 2, rows[1]) == blob[1000:1600]
     assert models.get_message(hrrr, run, 2, rows[2]) == blob[1600:2200]
     assert models.get_message(hrrr, run, 2, rows[4]) == blob[9000000:]
-    assert len(calls) == 2                                      # (served from disk, no new requests)
+    assert len(calls) == 2
     assert models.fetch_entries(hrrr, run, 2, [rows[1], rows[2]]) == 0
 
 

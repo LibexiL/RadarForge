@@ -1,16 +1,3 @@
-"""NEXRAD Level II decoder (Archive II / AR2V, plus AWS real-time chunks).
-
-Handles:
-  * Message 31 (generic digital radar data, 2008+ / super-resolution / dual-pol)
-  * Message 1  (legacy digital radar data, pre-2008)
-  * bzip2-compressed LDM records (normal archive files and S/I/E chunks)
-  * uncompressed legacy archives and gzip/bz2 wrapped files
-
-Data is kept as raw uint8/uint16 gate codes with scale/offset, and those are
-kept zlib-compressed in memory (radar data packs 3-7x), so memory stays small;
-values are decoded on demand (value = (raw - offset) / scale, codes 0 and 1 are
-"below threshold" and "range folded").
-"""
 from __future__ import annotations
 
 import bz2
@@ -31,7 +18,7 @@ EPOCH = datetime(1969, 12, 31, tzinfo=timezone.utc)  # MJD day 1 == 1970-01-01
 MOMENT_NAMES = ("REF", "VEL", "SW", "ZDR", "PHI", "RHO", "CFP")
 
 _hdr = struct.Struct(">HBBHHIHH")          # 16 byte message header
-_m31 = struct.Struct(">4sIHHfBBHBBBBfBBH")  # msg 31 fixed header (32 bytes)
+_m31 = struct.Struct(">4sIHHfBBHBBBBfBBH")
 _moment = struct.Struct(">c3sIHhhhhBBff")   # 28 byte generic moment header
 _vol = struct.Struct(">c3sHBBffhHfffffHH")
 _rad = struct.Struct(">c3sHhffh")
@@ -64,21 +51,18 @@ class Radial:
     moments: dict
 
 
-# Unpacked gate codes of recently used moments stay in memory (up to this much) so working on a sweep
-# doesn't unpack it again and again; everything else stays compressed.
 UNPACKED_BUDGET = 64 << 20
-_unpacked: OrderedDict = OrderedDict()       # id(field) -> (weakref to the field, bytes)
+_unpacked: OrderedDict = OrderedDict()
 _unpacked_bytes = 0
 _unpacked_lock = threading.RLock()
 
 
 def _pack(raw: np.ndarray) -> bytes:
-    c = zlib.compressobj(1, zlib.DEFLATED, 15, 9, zlib.Z_RLE)     # run-length: fast, and radar data has long runs
+    c = zlib.compressobj(1, zlib.DEFLATED, 15, 9, zlib.Z_RLE)
     return c.compress(raw.reshape(-1).view(np.uint8)) + c.flush()
 
 
 def _forget_unpacked(key, ref):
-    """A field was freed (its volume dropped): its unpacked codes went with it, so stop counting them."""
     global _unpacked_bytes
     with _unpacked_lock:
         e = _unpacked.get(key)
@@ -112,13 +96,10 @@ def _touch_unpacked(mf):
 
 
 def unpacked_bytes() -> int:
-    """Memory held by unpacked gate codes right now (for tests and the memory readout)."""
     return _unpacked_bytes
 
 
 class MomentField:
-    """One moment for one sweep: raw codes (n_radials x n_gates), kept compressed. `raw` unpacks them
-    (read-only; recently used ones stay unpacked, see UNPACKED_BUDGET)."""
     __slots__ = ("name", "scale", "offset", "first_gate", "gate_spacing", "_shape", "_dtype", "_packed", "_raw",
                  "__weakref__")
 
@@ -154,7 +135,7 @@ class MomentField:
     def shape(self) -> tuple:
         return self._shape
 
-    def __getstate__(self):                   # decoder process -> app: only the compressed codes travel
+    def __getstate__(self):
         return (self.name, self.scale, self.offset, self.first_gate, self.gate_spacing, self._shape, self._dtype,
                 self._packed)
 
@@ -212,7 +193,7 @@ class Level2Volume:
     start_time: datetime
     lat: float | None = None
     lon: float | None = None
-    height_m: float | None = None  # site elevation + feedhorn height (m MSL)
+    height_m: float | None = None
     vcp: int | None = None
     sweeps: list = field(default_factory=list)
     complete: bool = True
@@ -228,7 +209,6 @@ class Level2Volume:
 
 
 # --------------------------------------------------------------------------- #
-# raw byte handling
 # --------------------------------------------------------------------------- #
 
 def _unwrap_container(data: bytes) -> bytes:
@@ -236,7 +216,6 @@ def _unwrap_container(data: bytes) -> bytes:
     if data[:2] == b"\x1f\x8b":
         return gzip.decompress(data)
     if data[:3] == b"BZh":
-        # whole-file bzip2 (not LDM records): could be multi-stream
         try:
             return bz2.decompress(data)
         except OSError:
@@ -245,11 +224,7 @@ def _unwrap_container(data: bytes) -> bytes:
 
 
 def split_records(data: bytes, offset: int) -> list:
-    """Split LDM compressed records starting at *offset*.
-
-    Returns a list of byte strings (still compressed) or a single uncompressed
-    message stream if the file is not record-compressed.
-    """
+    """Split LDM compressed records starting at *offset*."""
     recs = []
     pos = offset
     n = len(data)
@@ -270,7 +245,6 @@ def _decompress_record(rec: bytes) -> bytes:
         try:
             return bz2.decompress(rec)
         except (OSError, ValueError, EOFError):
-            # truncated record (live chunk still being written) - salvage what we can
             d = bz2.BZ2Decompressor()
             try:
                 return d.decompress(rec)
@@ -291,7 +265,6 @@ def _executor():
 
 
 def decompress_stream(data: bytes) -> tuple[dict, bytes]:
-    """Return (volume header dict, concatenated message bytes)."""
     data = _unwrap_container(data)
     header = {}
     offset = 0
@@ -315,7 +288,6 @@ def decompress_stream(data: bytes) -> tuple[dict, bytes]:
 
 
 # --------------------------------------------------------------------------- #
-# message parsing
 # --------------------------------------------------------------------------- #
 
 def _parse_msg31(buf: bytes, start: int, end: int, meta: dict) -> Radial | None:
@@ -439,17 +411,14 @@ def iter_radials(msgs: bytes, meta: dict):
 
 
 # --------------------------------------------------------------------------- #
-# sweep assembly
 # --------------------------------------------------------------------------- #
 
 class SweepBuilder:
-    """Accumulates radials (possibly across live chunks) into sweeps."""
-
     def __init__(self):
         self.meta: dict = {}
         self.header: dict = {}
         self._groups: list = []   # list of [elev_num, [radials]]
-        self._built: dict = {}    # group index -> Sweep for closed groups (live re-use)
+        self._built: dict = {}
 
     def add_bytes(self, data: bytes):
         hdr, msgs = decompress_stream(data)
@@ -462,7 +431,6 @@ class SweepBuilder:
             self._add_radial(r)
 
     def _add_radial(self, r: Radial):
-        # start a new group when elevation number changes or a new-elevation flag appears
         if (not self._groups or self._groups[-1][0] != r.elev_num
                 or r.status in (0, 3) and len(self._groups[-1][1]) > 10):
             self._groups.append([r.elev_num, [r]])
@@ -489,7 +457,7 @@ class SweepBuilder:
                     continue
                 if gi < last_gi:
                     self._built[gi] = (len(rads), sw)
-                    g[1] = None                 # a closed sweep never changes: its radials aren't needed again
+                    g[1] = None
             sw.complete = gi < last_gi or (rads is not None and rads[-1].status in (2, 4))
             if first_time is None:
                 first_time = sw.start_time
@@ -556,7 +524,6 @@ def _assemble(index: int, elev_num: int, rads: list) -> Sweep | None:
 
 
 def read_level2(data: bytes | str, site_hint: str = "") -> Level2Volume:
-    """Decode a complete Level II file (bytes or path)."""
     source = ""
     if isinstance(data, (str, bytes)) and not isinstance(data, bytes):
         source = str(data)
@@ -570,9 +537,6 @@ def read_level2(data: bytes | str, site_hint: str = "") -> Level2Volume:
 
 
 def read_level2_prefix(path: str, nbytes: int, site_hint: str = "") -> Level2Volume | None:
-    """The first [nbytes] of a Level II file still being downloaded: the complete records in them, decoded,
-    keeping only the sweeps that are complete. Shows the lowest tilt(s) while the rest of the file comes in.
-    None when nothing complete is in there yet (or the file is one of the old whole-file .gz ones)."""
     with open(path, "rb") as fh:
         data = fh.read(nbytes)
     if data[:2] == b"\x1f\x8b" or len(data) < 64:
@@ -607,9 +571,6 @@ def read_level2_prefix(path: str, nbytes: int, site_hint: str = "") -> Level2Vol
 
 
 def add_chunks(builder, datas: list, site_hint: str = "", source: str = ""):
-    """Adds live chunks (bytes, in order) to [builder] (None: a new one) and builds the volume so far. Runs in a
-    decoder process for a batch of chunks (catching up on a volume). Returns (builder, [chunk decoded ok],
-    volume)."""
     if builder is None:
         builder = SweepBuilder()
     oks = []
@@ -617,13 +578,12 @@ def add_chunks(builder, datas: list, site_hint: str = "", source: str = ""):
         try:
             builder.add_bytes(d)
             oks.append(True)
-        except Exception:              # a damaged chunk: the caller counts it as missing
+        except Exception:
             oks.append(False)
     return builder, oks, builder.build(site_hint, source)
 
 
 def read_chunks(chunks: list, site_hint: str = "") -> Level2Volume:
-    """Decode a (possibly partial) list of real-time chunk byte strings in order."""
     b = SweepBuilder()
     for c in chunks:
         b.add_bytes(c)
@@ -631,32 +591,26 @@ def read_chunks(chunks: list, site_hint: str = "") -> Level2Volume:
 
 
 # --------------------------------------------------------------------------- #
-# out-of-process decoding (keeps the UI responsive: parsing is Python-heavy)
 # --------------------------------------------------------------------------- #
-_proc_pool = None          # Level II decoding (needs only NumPy)
-_l3_pool = None            # Level III decoding (MetPy, which takes ~150 MB per process: only one has it)
+_proc_pool = None
+_l3_pool = None
 _proc_failed = False
 _pool_lock = threading.Lock()
-_restarts = 0              # decoder pools replaced after a worker died or hung (3 -> decode in threads)
+_restarts = 0
 
 
 class DecodeCancelled(Exception):
-    """A read-ahead decode that was no longer wanted when its turn came (another radar, frame gone)."""
+    pass
 
 
 class _Gate:
-    """Hands out the Level II decoder processes' slots. Only as many decodes as there are processes are given
-    to the pool at once, so a decode's time limit counts its own work (not its wait in a queue behind a
-    loop's worth of others), and a decode the screen is waiting on goes ahead of read-ahead ones: the lowest
-    priority number goes first, then first come first served."""
-
     def __init__(self):
         self._cv = threading.Condition()
         self._busy = 0
         self._waiting: list = []
         self._seq = 0
 
-    BACKGROUND = 10      # priorities from here on are read-ahead: they leave one process free for the screen
+    BACKGROUND = 10
 
     def acquire(self, slots: int, priority: float, cancelled=None) -> bool:
         import heapq
@@ -694,10 +648,6 @@ _ctx = threading.local()
 
 
 class decode_priority:
-    """with decode_priority(p[, cancelled]): Level II decodes started by this thread wait their turn with
-    priority p (0, the default, is something on screen; larger numbers wait behind it). [cancelled]: a
-    callable; a decode still waiting when it returns True raises DecodeCancelled instead."""
-
     def __init__(self, priority: float, cancelled=None):
         self.p, self.c = priority, cancelled
 
@@ -712,10 +662,6 @@ class decode_priority:
 
 
 class decode_slot:
-    """with decode_slot(p[, cancelled]): holds one decoder slot for the decodes this thread runs inside it.
-    Read-ahead takes its slot first and only then claims a volume, so a panel that wants the same volume never
-    waits on a decode that is itself still queued. Raises DecodeCancelled if [cancelled]() turns True first."""
-
     def __init__(self, priority: float, cancelled=None):
         self.p, self.c = priority, cancelled
 
@@ -733,8 +679,6 @@ class decode_slot:
 
 
 def _new_pool(n: int):
-    # (no max_tasks_per_child: some Python 3.11/3.12 releases can hang replacing a retired worker; each task
-    # gives its memory back instead, see _call_and_trim)
     import multiprocessing as mp
     import os
     from concurrent.futures import ProcessPoolExecutor
@@ -743,15 +687,13 @@ def _new_pool(n: int):
 
 
 def decoder_count() -> int:
-    """Level II decoder processes (and so the decodes that run side by side): 2 on a dual core, 3 from four
-    cores up (read-ahead decoding uses all but one, so something on screen never waits for a process)."""
     import os
     return max(2, min(3, (os.cpu_count() or 2) // 2 + 1))
 
 
 def _proc_executor(level3: bool = False):
     global _proc_pool, _l3_pool
-    with _pool_lock:                   # (two threads starting at once must not make two pools)
+    with _pool_lock:
         if level3:
             if _l3_pool is None:
                 _l3_pool = _new_pool(1)
@@ -775,8 +717,6 @@ def _kill(pool):
 
 
 def limit_malloc_arenas():
-    """glibc gives every thread its own heap arena, and memory freed in one rarely goes back to the system:
-    with several decoding threads that alone can hold hundreds of MB. Two arenas are plenty here."""
     import sys
     if not sys.platform.startswith("linux"):
         return
@@ -789,7 +729,6 @@ def limit_malloc_arenas():
 
 
 def release_memory():
-    """Hand freed heap memory back to the system (glibc keeps it otherwise). Cheap; Linux only."""
     import sys
     if not sys.platform.startswith("linux"):
         return
@@ -801,7 +740,6 @@ def release_memory():
 
 
 def _worker_init(parent_pid: int):
-    """Decoder worker: exit by itself if the app goes away without shutting the pool down."""
     import os
     import threading
     import time
@@ -817,7 +755,6 @@ def _worker_init(parent_pid: int):
 
 
 def _lower_priority():
-    """Decoder processes run a notch below the app, so a loop being decoded never makes the map stutter."""
     import os
     import sys
     try:
@@ -832,7 +769,6 @@ def _lower_priority():
 
 
 def _call_and_trim(fn, *args):
-    """Runs in a decoder process: the decode, then give the memory it used for parsing back."""
     try:
         return fn(*args)
     finally:
@@ -840,13 +776,6 @@ def _call_and_trim(fn, *args):
 
 
 def run_isolated(fn, *args, timeout: float = 180, level3: bool = False):
-    """Run fn(*args) in a decoder process when possible, falling back to this thread.
-
-    Parsing is Python-heavy; doing it in another process keeps the UI thread from
-    fighting worker threads for the GIL (which is what makes the map stutter).
-    [level3]: the Level III decoder process (the only one that loads MetPy).
-    Level II decodes wait their turn for a process (see _Gate and decode_priority).
-    """
     global _proc_failed, _proc_pool, _l3_pool, _restarts
     from concurrent.futures import TimeoutError as FutTimeout
     from concurrent.futures.process import BrokenProcessPool
@@ -871,7 +800,6 @@ def run_isolated(fn, *args, timeout: float = 180, level3: bool = False):
                     current = _l3_pool if level3 else _proc_pool
                     if pool is not None and pool is current:
                         if isinstance(exc, (FutTimeout, BrokenProcessPool)) and _restarts < 3:
-                            # a worker hung or died (out of memory?): start fresh processes next time
                             _restarts += 1
                             print(f"radarforge: restarting the decoder processes ({type(exc).__name__})",
                                   file=sys.stderr)
@@ -881,7 +809,6 @@ def run_isolated(fn, *args, timeout: float = 180, level3: bool = False):
                                 _proc_pool = None
                             _kill(pool)
                         else:
-                            # e.g. a launcher without a __main__ guard, a pickling problem, a frozen build…
                             print("radarforge: process decoding unavailable, using threads:", exc, file=sys.stderr)
                             _proc_failed = True
                             for p in (_proc_pool, _l3_pool):
@@ -897,20 +824,16 @@ def run_isolated(fn, *args, timeout: float = 180, level3: bool = False):
 
 
 def _is_pool_problem(exc) -> bool:
-    """True when the process pool itself is broken (not when the file it was given is bad)."""
     import pickle
     from concurrent.futures import TimeoutError as FutTimeout
     from concurrent.futures.process import BrokenProcessPool
     if isinstance(exc, (FileNotFoundError, PermissionError, IsADirectoryError, NotADirectoryError, EOFError)):
-        return False                     # a missing or unreadable file: the pool is fine
-    # (ImportError: a worker that can't load what the decoder needs, e.g. in an incomplete frozen build)
+        return False
     return isinstance(exc, (BrokenProcessPool, pickle.PicklingError, FutTimeout, OSError, AttributeError,
                             ImportError))
 
 
 def read_level2_isolated(path: str, site_hint: str = "") -> Level2Volume:
-    """Decode in a worker process when possible (run_isolated falls back to this thread when the processes
-    can't be used; a file that can't be decoded raises, once)."""
     return run_isolated(read_level2, path, site_hint)
 
 
@@ -928,20 +851,18 @@ def _ready():
 
 
 def warm_up():
-    """Start the decoder processes early so the first volume doesn't wait for them."""
     if _proc_failed:
         return
     try:
         ex = _proc_executor()
         for _ in range(ex._max_workers):
             ex.submit(_ready)
-        _proc_executor(level3=True).submit(_warm)       # MetPy is slow to import: only the Level III process
+        _proc_executor(level3=True).submit(_warm)
     except Exception:
         pass
 
 
 def shutdown_pool():
-    """Stop the decoder processes now (used before the app restarts itself)."""
     global _proc_pool, _l3_pool
     pools = [p for p in (_proc_pool, _l3_pool) if p is not None]
     _proc_pool = _l3_pool = None

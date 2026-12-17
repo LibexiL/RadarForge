@@ -1,5 +1,3 @@
-"""GLSL shaders (OpenGL 3.3 core)."""
-
 RADAR_VS = """
 #version 330 core
 layout(location = 0) in vec2 a_pos;     // km, radar-centred AEQD
@@ -140,7 +138,6 @@ out vec4 frag;
 void main() { frag = u_color; }
 """
 
-# full-window copy of the cached scene (hover / cursor-only repaints)
 BLIT_VS = """
 #version 330 core
 out vec2 v_uv;

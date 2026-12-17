@@ -1,4 +1,3 @@
-"""Settings persistence and standard paths."""
 from __future__ import annotations
 
 import copy
@@ -12,7 +11,6 @@ APP_NAME = "RadarForge"
 
 
 def _dirs():
-    """(settings dir, cache dir) for this operating system."""
     home = Path.home()
     if sys.platform == "win32":
         roaming = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
@@ -25,7 +23,7 @@ def _dirs():
     return config / "radarforge", cache / "radarforge"
 
 
-CONFIG_DIR, CACHE_DIR = _dirs()          # settings, themes, colour tables  |  downloads, log file
+CONFIG_DIR, CACHE_DIR = _dirs()
 PALETTE_USER_DIR = CONFIG_DIR / "palettes"
 PLACEFILE_CACHE = CACHE_DIR / "placefiles"
 LOG_FILE = CACHE_DIR / "radarforge.log"
@@ -49,81 +47,76 @@ DEFAULTS = {
                  "chasers": False, "spc_outlook": False, "spc_mcd": False,
                  "satellite": False, "mrms": False, "lightning": False, "lightning_density": False,
                  "surface_obs": False, "storm_flags": False, "cameras": False,
-                 # (1.20) winter and tropical layers
                  "freezing_line": False, "snowfall": False, "tropical": False, "tropical_wind": True,
                  "tropical_spaghetti": False, "tropical_outlook": False, "buoys": False},
     "warning_types": {"TOR": True, "SVR": True, "FFW": True, "OTH": True, "WIN": True, "TRO": True},   # watches:
-                                   # overlays["watches"]; WIN winter storm / blizzard / ice…, TRO hurricane / storm surge…
-    "warning_colors": {},          # (1.5.0) event -> "#rrggbb"; replaced by warning_lines
-    "warning_lines": {},           # code (TOR, TORR, SVRD...) -> {"color", "width", "kind"}
-    "go_to_nearest_radar": True,   # going to a warning switches to the radar nearest it
-    "warning_flash_s": 8,          # a newly issued (or upgraded) warning flashes on the map this long; 0 = never
-    "report_hours": 3,             # live storm reports: how many hours back (1, 3, 6, 12, 24)
+    "warning_colors": {},
+    "warning_lines": {},
+    "go_to_nearest_radar": True,
+    "warning_flash_s": 8,
+    "report_hours": 3,
     "report_types": {"tornado": True, "hail": True, "wind": True, "flood": True, "winter": True, "other": False},
-    "spotter_reports": True,       # add Spotter Network reports to the NWS ones (live)
-    "chasers_active_only": False,  # Spotter Network: only members with 5+ accepted reports
+    "spotter_reports": True,
+    "chasers_active_only": False,
     "chaser_names": True,
     "favorite_sites": [],
-    "my_location": None,           # [lat, lon] set from the map's right-click menu
-    "warnings_iem": True,          # also watch Iowa State's live warning feed (often ahead of api.weather.gov)
-    "warn_at_location": True,      # pop up a new warning that covers my location (live)
-    "notified_warnings": {},       # warning key -> [priority, expiry epoch s] already shown for my location
-    "track_minutes": 60,           # storm track tool: minutes the arrow covers
-    "pen_color": "#ffd400",        # the pen: colour and width of new drawings
+    "my_location": None,
+    "warnings_iem": True,
+    "warn_at_location": True,
+    "notified_warnings": {},
+    "track_minutes": 60,
+    "pen_color": "#ffd400",
     "pen_width": 3.5,
-    "pen_strokes": [],             # drawings on the map: {"c": colour, "w": width, "p": [[lat, lon], ...]}
-    "followed_chasers": [],        # Spotter Network names of the chasers you follow (Chasers panel)
-    "chaser_keep_centred": "",     # a followed chaser the map stays centred on ("" none)
-    "spc_outlook_day": 1,          # SPC convective outlook shown: day 1, 2 or 3
-    "spc_outlook_product": "cat",  # cat, tornado, wind, hail (days 1-2) or any (day 3)
-    "satellite_channel": "ir",     # ir | vis | wv (GOES via IEM, live)
+    "pen_strokes": [],
+    "followed_chasers": [],
+    "chaser_keep_centred": "",
+    "spc_outlook_day": 1,
+    "spc_outlook_product": "cat",
+    "satellite_channel": "ir",
     "satellite_opacity": 0.85,
     "satellite_enhance": True,     # colour-enhanced infrared / water vapour
-    "satellite_sector": "conus",   # conus | storm (a 1-minute mesoscale sector aimed at a followed storm)
+    "satellite_sector": "conus",
     "mrms_product": "rot60",       # see features/mrms.py PRODUCTS
     "mrms_opacity": 0.8,
     "ltg_density_product": "ltg5",
     "lightning_minutes": 10,       # GLM flashes: how many minutes back
-    "saved_locations": None,       # [{id, name, lat, lon, mine, enabled, warn{}, ...}] (1.9.0; None = migrate)
+    "saved_locations": None,
     "alert_sound": "chime",        # chime | siren | beep | none
     "alert_volume": 0.8,
     "learn_mode": False,           # plain-language explanations in the Inspector
-    "dealias_velocity": False,     # (1.9.1) base velocity panels show dealiased velocity (toolbar button)
-    "trail_mode": False,           # (1.9.1) Σ: panels show the max (CC: min) of the loop up to the frame shown
-    "warnings_in_view": False,     # Warnings panel: list only warnings in the area you're looking at
-    "show_welcome": False,         # the Getting started page at start-up (a fresh install shows it once)
-    "hints_seen": [],              # one-time hints already shown (Models view, Layers presets…)
-    # (1.20) the Models view
+    "dealias_velocity": False,
+    "trail_mode": False,
+    "warnings_in_view": False,
+    "show_welcome": False,
+    "hints_seen": [],
     "model_id": "hrrr",            # hrrr | nam | rap | gfs
-    "model_run": "",               # YYYYMMDDHH of a chosen run ("" = the newest)
+    "model_run": "",
     "model_fh": 0,                 # forecast hour shown
     "model_fields": ["refc", "cape_sb", "srh01", "stp", "shear06", "td2m"],   # one field per panel
-    "model_region": "CONUS",       # a features/models.py REGIONS name, or "radar"
+    "model_region": "CONUS",
     "model_opacity": 0.9,
-    # (1.20) winter and tropical
-    "snowfall_hours": 24,          # NOHRSC snowfall analysis: 24, 48 or 72 hours
+    "snowfall_hours": 24,
     "tropical_models": ["OFCL", "AVNO", "HFAI", "HFBI", "CMC", "NVGM", "UKX", "TVCN", "CLP5"],   # spaghetti aids
-    "layer_preset": "",            # the Layers preset last chosen (severe | winter | tropical | clean)
-    "ptype_prev": "REF",           # panel 1's product before precipitation type took it over
-    "quick_collapsed": ["overlays", "satellite", "display"],   # Layers panel sections folded away (new installs:
-                                   # the specialist ones; 1.20 renamed the sections)
-    "workspace_version": 0,        # bumped when the default panel arrangement changes (applied once)
-    "camera_caltrans": True,       # street cameras: California DOT (open data, no key)
-    "camera_facing": True,         # street cameras: a view cone showing which way each one looks
-    "camera_keys": {},             # street cameras: state code (NY, GA...) or "windy" -> free API key
-    "loop_frames": 10,             # (1.14: 12 -> 10) frames a radar's loop loads; more can be chosen (up to 60)
+    "layer_preset": "",
+    "ptype_prev": "REF",
+    "quick_collapsed": ["overlays", "satellite", "display"],
+    "workspace_version": 0,
+    "camera_caltrans": True,
+    "camera_facing": True,
+    "camera_keys": {},
+    "loop_frames": 10,
     "loop_fps": 6.0,
     "loop_dwell": 1.5,             # extra seconds on the last frame
     "live_poll_seconds": 8,
-    "l2_source": "aws",            # live Level II: "aws" (NOAA's buckets) or a polling server's address
+    "l2_source": "aws",
     "polling_servers": [{"name": "Iowa State (IEM)",
                          "url": "https://mesonet-nexrad.agron.iastate.edu/level2/raw/"}],
     "distance_units": "nm",       # nm | km | mi
     "height_units": "kft",        # kft | km
     "volume_cache": 4,            # decoded Level II volumes held in RAM
-    "image_cache_mb": 300,        # (1.11.1: 600 -> 300, now counting everything an image holds)
+    "image_cache_mb": 300,
     "window_geometry": None,
-    "workspace": None,            # panel layout (see ui/workspace.py)
+    "workspace": None,
     "theme": "RadarForge Dark",
     "start_live": True,
     "show_legend": True,
@@ -134,17 +127,17 @@ DEFAULTS = {
     "invert_scroll": False,
     "cursor_link": True,
     "hover_text": True,
-    "maps_under_radar": True,      # roads, borders, lakes drawn beneath the radar data (False: on top)
+    "maps_under_radar": True,
     "l3_poll_products": ["NST", "NHI"],
     "xsection_top_kft": 60.0,
-    "volume3d_levels": [30.0, 50.0, 65.0],   # (before 1.12)
-    "volume3d": {},                # 3-D view: product, style, levels, opacity, height ×, cut ... (tools/volume3d.py)
-    "gl_platform": None,          # remembered working OpenGL platform (see gl_setup.py)
+    "volume3d_levels": [30.0, 50.0, 65.0],
+    "volume3d": {},
+    "gl_platform": None,
     "gl_format": None,
-    "scene_cache": True,          # reuse the drawn map while only the cursor moves
-    "update_check": True,         # (1.11) look for a newer release on GitHub about once a day
+    "scene_cache": True,
+    "update_check": True,
     "update_last_check": 0,       # epoch s of the last automatic check
-    "update_latest": "",          # newest release that check found ("" = none newer)
+    "update_latest": "",
     "update_skip": "",            # a release the user chose to skip
 }
 
@@ -154,7 +147,6 @@ _BAD = object()
 _SAME = object()
 
 
-# what the entries of list settings must be (others: the type of the default's first entry)
 _LIST_ITEMS = {
     "placefiles": lambda x: isinstance(x, dict) and isinstance(x.get("url"), str),
     "polling_servers": lambda x: isinstance(x, dict) and isinstance(x.get("url"), str),
@@ -166,7 +158,6 @@ _LIST_ITEMS = {
 
 
 def _list_items(key, dflt, v: list) -> list:
-    """A list setting without the entries that aren't what it holds (a damaged entry is dropped, not fatal)."""
     ok = _LIST_ITEMS.get(key)
     if ok is None and isinstance(dflt, list) and dflt:
         t = (int, float) if isinstance(dflt[0], (int, float)) and not isinstance(dflt[0], bool) else type(dflt[0])
@@ -176,12 +167,9 @@ def _list_items(key, dflt, v: list) -> list:
 
 
 def _coerce(dflt, v):
-    """A stored setting in the type of its default (a hand-edited or damaged settings file shouldn't crash the
-    app): numbers stay numbers (numeric text is converted), switches take true / false / yes / no / on / off /
-    1 / 0, text, lists and tables must be text, lists and tables. _BAD: unusable, the default stays."""
     import math
     if dflt is None:
-        return _SAME                                  # (optional values: anything goes)
+        return _SAME
     if isinstance(dflt, bool):
         if isinstance(v, bool):
             return v
@@ -237,28 +225,26 @@ class Settings:
                             self.data[k][k2] = v2 if c is _SAME else c
                 else:
                     c = _coerce(dflt, v)
-                    if c is not _BAD:              # (a value that can't be used keeps the default)
+                    if c is not _BAD:
                         c = v if c is _SAME else c
                         if isinstance(c, list):
                             c = _list_items(k, dflt, c)
                         self.data[k] = c
         except FileNotFoundError:
-            self.fresh = True                            # a new install: the Getting started page opens once
+            self.fresh = True
             self.data["show_welcome"] = True
         except Exception as exc:  # corrupt file: keep defaults
             print("settings: could not read", self.path, exc)
+        if self.data.get("theme") == "GR Classic":
+            self.data["theme"] = "Graphite"
         if user_version < 2:
-            # v2: smoothing on by default (matches GR2Analyst's look)
             self.data["gpu_smooth"] = True
             self.data["settings_version"] = 2
         if user_version < 3:
-            # v3 (1.11.1): the image cache now counts all the memory it uses; the old default becomes 300 MB
             if int(self.data.get("image_cache_mb") or 600) == 600:
                 self.data["image_cache_mb"] = 300
             self.data["settings_version"] = 3
         if user_version < 4:
-            # v4 (1.14): a radar loads 10 frames by default; a loop still on the old default of 12 becomes 10
-            # (any other length someone picked stays)
             try:
                 if int(self.data.get("loop_frames") or 12) == 12:
                     self.data["loop_frames"] = 10
@@ -266,11 +252,9 @@ class Settings:
                 self.data["loop_frames"] = 10
             self.data["settings_version"] = 4
         if user_version < 5:
-            # v5 (1.20): the Quick panel became the Layers panel, with new sections
             self.data["quick_collapsed"] = list(DEFAULTS["quick_collapsed"])
             self.data["settings_version"] = 5
         if user_version < 6:
-            # v6 (1.24): live data is checked every 8 s by default; one still on the old 15 s default moves too
             try:
                 if int(self.data.get("live_poll_seconds") or 15) == 15:
                     self.data["live_poll_seconds"] = 8
@@ -279,8 +263,6 @@ class Settings:
             self.data["settings_version"] = 6
 
     def save(self):
-        # (saves can come from worker threads too: one at a time, each through its own temp file, and the JSON
-        # is made in memory first so a half-written file never replaces a good one)
         with _SAVE_LOCK:
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -288,7 +270,7 @@ class Settings:
                     try:
                         text = json.dumps(self.data, indent=2)
                         break
-                    except RuntimeError:          # changed by another thread mid-dump: try again
+                    except RuntimeError:
                         if attempt == 2:
                             raise
                 tmp = self.path.with_name(f"{self.path.stem}.{os.getpid()}.{threading.get_ident()}.tmp")

@@ -1,15 +1,3 @@
-"""Winter weather: precipitation type on the radar, the freezing line, and NOAA's snowfall analysis.
-
-* Precipitation type comes from the HRRR's newest forecast valid at the hour of the scan (categorical rain / snow /
-  sleet / freezing rain). Its analysis hour can't be used for this: the model has made no precipitation yet at
-  that point, so every type flag is off. Where the radar sees precipitation the model doesn't have, the nearest
-  type the model does have (within 60 km) is used, and beyond that the 2 m wet-bulb temperature decides between
-  snow and rain (snow often falls at 33-36 °F). The radar's own reflectivity is then coloured by type: the PTYPE
-  product.
-* The freezing line is the HRRR's 32 °F isotherm at 2 m for the hour of the scan.
-* Snowfall totals are the National Operational Hydrologic Remote Sensing Center's gridded snowfall analysis
-  (24 / 48 / 72 hours, updated at 00 and 12 UTC): https://www.nohrsc.noaa.gov/snowfall_v2/
-"""
 from __future__ import annotations
 
 import re
@@ -40,7 +28,7 @@ class SurfaceGrid:
     """HRRR precipitation type and 2 m temperature on a square around a radar."""
 
     def __init__(self, codes, t2f, valid, half_km, center, source):
-        self.codes = codes              # (n, n) int8: 0 rain, 1 snow, 2 sleet, 3 freezing rain, -1 none
+        self.codes = codes
         self.t2f = t2f                  # (n, n) float32 °F
         self.valid = valid
         self.half_km = half_km
@@ -48,7 +36,6 @@ class SurfaceGrid:
         self.source = source            # "HRRR 18Z analysis" …
 
     def lookup(self, x, y):
-        """Type codes at world km points (radar-centred): -1 where unknown."""
         n = self.codes.shape[0]
         c = ((np.asarray(x) + self.half_km) / (2 * self.half_km) * n).astype(np.int64)
         r = ((self.half_km - np.asarray(y)) / (2 * self.half_km) * n).astype(np.int64)
@@ -61,24 +48,20 @@ class SurfaceGrid:
 _GRIDS: "OrderedDict" = OrderedDict()
 _LOCK = threading.Lock()
 _FAILED: dict = {}
-VERSION = [0]                       # bumps when a new grid arrives
-GRIDS_KEPT = 48                     # ~1.2 MB each: a long loop over many hours, for a few radars (12 used to be
-                                    # too few for a multi-hour loop: grids pushed out were fetched again, and again)
+VERSION = [0]
+GRIDS_KEPT = 48
 
 
 def _hours_for(t: datetime):
-    """(run, forecast hour) candidates valid at the hour nearest t: the newest runs' forecasts first (1, 2, 3 hours
-    ahead), the analysis only as a last resort (it has no precipitation types, only temperatures)."""
     h = (t + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
     return [(h - timedelta(hours=k), k) for k in (1, 2, 3, 0)]
 
 
-REACH_KM = 60.0                     # how far the model's nearest precipitation type is carried to the radar's echoes
-SNOW_TW_C = 1.0                     # wet-bulb temperature (°C) at or below which precipitation is taken as snow
+REACH_KM = 60.0
+SNOW_TW_C = 1.0
 
 
 def wet_bulb_c(t_c, td_c=None):
-    """2 m wet-bulb temperature (°C) from temperature and dewpoint (Stull 2011); the temperature without a dewpoint."""
     t_c = np.asarray(t_c, np.float64)
     if td_c is None:
         return t_c.astype(np.float32)
@@ -93,12 +76,6 @@ def wet_bulb_c(t_c, td_c=None):
 
 
 def classify(t2_k, td2_k, flags: dict, cell_km: float):
-    """Type codes on a grid from the model's 2 m temperature / dewpoint (K) and its categorical flags (0 / 1).
-
-    Where the model has precipitation its own type counts (in rising order: rain, snow, sleet, freezing rain; a
-    rain / snow mix shows as snow). Elsewhere the nearest model type within REACH_KM is used (the radar's
-    precipitation and the model's rarely line up exactly), unless the air there plainly disagrees; and beyond
-    that the wet-bulb temperature decides between snow and rain."""
     t2_k = np.asarray(t2_k, np.float32)
     tw = wet_bulb_c(t2_k - 273.15, None if td2_k is None else np.asarray(td2_k, np.float32) - 273.15)
     tw = np.where(np.isfinite(tw), tw, 99.0)
@@ -125,7 +102,6 @@ HRRR_START = datetime(2014, 7, 30, 18, tzinfo=timezone.utc)      # the first HRR
 
 
 def _unreachable(exc) -> bool:
-    """A failure that means the model server can't be reached at all (not just a missing file)."""
     import requests
     return isinstance(exc, (requests.ConnectionError, requests.Timeout))
 
@@ -134,10 +110,6 @@ _CANON: dict = {}
 
 
 def canonical(lat0, lon0):
-    """A radar's position as the site list has it. The map is centred on the site list's position and a scan's
-    file gives the same radar a few metres away (KTLX: -97.27776 and -97.27748): rounded, those were two grids,
-    so the freezing line and the precipitation type each fetched their own, and every grid the freezing line
-    fetched made all the precipitation-type images again."""
     k = (round(float(lat0), 4), round(float(lon0), 4))
     c = _CANON.get(k)
     if c is None:
@@ -154,7 +126,6 @@ def canonical(lat0, lon0):
 
 
 def grid_key(lat0, lon0, t: datetime | None):
-    """Which grid a radar's scan at t (None: now) uses: (lat, lon, the hour nearest t)."""
     lat0, lon0 = canonical(lat0, lon0)
     t = (t or datetime.now(timezone.utc)).astimezone(timezone.utc)
     hour = (t + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
@@ -162,9 +133,6 @@ def grid_key(lat0, lon0, t: datetime | None):
 
 
 def grid_token(lat0, lon0, t: datetime | None):
-    """What a scan's precipitation type is made from, for its image's cache key: it changes only when that scan's
-    own grid arrives (or, after a failure, when it's time to try again), so a grid for another hour or for the
-    freezing line no longer makes every scan's image again."""
     key = grid_key(lat0, lon0, t)
     with _LOCK:
         g = _GRIDS.get(key)
@@ -177,7 +145,6 @@ def grid_token(lat0, lon0, t: datetime | None):
 
 
 def cached_grid(lat0, lon0, t: datetime | None):
-    """The grid for (lat0, lon0) at t if it's already here (never downloads)."""
     key = grid_key(lat0, lon0, t)
     with _LOCK:
         g = _GRIDS.get(key)
@@ -186,13 +153,12 @@ def cached_grid(lat0, lon0, t: datetime | None):
         return g
 
 
-_INFLIGHT: dict = {}                # key -> Event: a grid being fetched (others asking for it wait for that one)
+_INFLIGHT: dict = {}
 
 
 def surface_grid(lat0, lon0, t: datetime | None, wait=True):
-    """The HRRR surface grid for the hour of t (None: now) around (lat0, lon0); None if it can't be had."""
     t = (t or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    lat0, lon0 = canonical(lat0, lon0)          # (everyone asking for a radar shares its grids)
+    lat0, lon0 = canonical(lat0, lon0)
     key = grid_key(lat0, lon0, t)
     hour = key[2]
     with _LOCK:
@@ -210,8 +176,6 @@ def surface_grid(lat0, lon0, t: datetime | None, wait=True):
             threading.Thread(target=surface_grid, args=(lat0, lon0, t), daemon=True).start()
         return None
     if busy is not None:
-        # the same grid is on its way for someone else (the freezing line and every scan's precipitation type
-        # ask at once): wait for that download rather than starting another
         busy.wait(120)
         with _LOCK:
             return _GRIDS.get(key)
@@ -227,7 +191,7 @@ def surface_grid(lat0, lon0, t: datetime | None, wait=True):
 def _fetch_surface_grid(lat0, lon0, t, key, hour):
     m = models.MODELS["hrrr"]
     last = None
-    if hour < HRRR_START:                   # before the HRRR archive: nothing to ask for
+    if hour < HRRR_START:
         with _LOCK:
             _FAILED[key] = time.time()
         return None
@@ -236,7 +200,7 @@ def _fetch_surface_grid(lat0, lon0, t, key, hour):
             rows = models.get_idx(m, run, fh)
         except Exception as exc:
             last = exc
-            if _unreachable(exc):           # offline or the server is down: the other hours won't come either
+            if _unreachable(exc):
                 break
             continue
         picks = {}
@@ -249,7 +213,7 @@ def _fetch_surface_grid(lat0, lon0, t, key, hour):
         if "t2" not in picks:
             continue
         try:
-            models.fetch_entries(m, run, fh, list(picks.values()))     # neighbours in the file: one request
+            models.fetch_entries(m, run, fh, list(picks.values()))
             grids = {k: models._decoded(m, run, fh, e) for k, e in picks.items()}
         except Exception as exc:
             last = exc
@@ -294,7 +258,6 @@ def _square(lat0, lon0, half=PTYPE_HALF_KM, n=PTYPE_N):
 
 
 def ptype_values(ref, az_deg, first_gate, gate_km, elev_deg, grid: SurfaceGrid | None):
-    """Reflectivity (dBZ) coded by type for the PTYPE colour table: 100 x type + dBZ (5 dBZ and up)."""
     ref = np.asarray(ref, np.float32)
     out = np.full(ref.shape, np.nan, np.float32)
     ok = np.isfinite(ref) & (ref >= 5)
@@ -313,18 +276,15 @@ def ptype_values(ref, az_deg, first_gate, gate_km, elev_deg, grid: SurfaceGrid |
 
 
 # --------------------------------------------------------------------------- the freezing line
-LINE_LODS_KM = (0.0, 0.3, 0.6, 1.2, 2.4)    # the line simplified this much (km) for zoomed-out views
+LINE_LODS_KM = (0.0, 0.3, 0.6, 1.2, 2.4)
 
 
 class FreezingLines:
-    """The 32 °F line of one grid, in world km (radar-centred): each level of detail is [(points, bounds)]."""
-
     def __init__(self, lods, labels):
-        self.lods = lods                # [(tolerance km, longest segment km, [(N x 2 array, (x0, y0, x1, y1))])]
-        self.labels = labels            # [(x, y)]: where "32°F" goes (the middle of each long stretch)
+        self.lods = lods
+        self.labels = labels
 
     def for_scale(self, scale):
-        """The simplest level that still looks the same at this zoom (px per km): within about half a pixel."""
         want = 0.5 / max(scale, 1e-6)
         best = self.lods[0]
         for lod in self.lods:
@@ -334,7 +294,6 @@ class FreezingLines:
 
 
 def freezing_lines(g: SurfaceGrid) -> FreezingLines:
-    """The grid's 32 °F contours, made once per grid (on a worker thread) rather than while drawing."""
     from skimage import measure
     v = np.nan_to_num(g.t2f, nan=60.0)
     n = v.shape[0]
@@ -362,17 +321,12 @@ def freezing_lines(g: SurfaceGrid) -> FreezingLines:
 
 
 def _decimate(pts, tol):
-    """The line with the points that lie (nearly) on the way between their neighbours dropped: it stays within
-    about tol (km) of the original. A few vectorised passes, each dropping every other such point: skimage's
-    approximate_polygon (Douglas-Peucker, in Python) took about a second for a real grid's line, holding up the
-    whole program while it ran."""
-    step = tol / 2.0                       # (errors add up a little over the passes)
+    step = tol / 2.0
     for _ in range(5):
         if len(pts) < 4:
             break
         a, b, c = pts[:-2], pts[1:-1], pts[2:]
         ac, ab = c - a, b - a
-        # distance from b to the segment a-c (not the whole line through them: a spike doubling back would look flat)
         u = np.clip((ab * ac).sum(1) / ((ac * ac).sum(1) + 1e-12), 0.0, 1.0)
         dist = np.hypot(*(ab - u[:, None] * ac).T)
         drop = dist < step
@@ -384,7 +338,6 @@ def _decimate(pts, tol):
 
 
 def _visible_runs(pts, bounds, box):
-    """The parts of a line inside box (x0, y0, x1, y1), each with one point past either end."""
     x0, y0, x1, y1 = box
     if bounds[0] >= x0 and bounds[2] <= x1 and bounds[1] >= y0 and bounds[3] <= y1:
         return [pts]
@@ -400,7 +353,6 @@ def _visible_runs(pts, bounds, box):
 
 
 class FreezingLineOverlay(BackgroundLayer):
-    """The HRRR's 32 °F line (2 m) for the hour of the scan on screen."""
     title = "Freezing line"
 
     def __init__(self, settings, view, time_fn, parent=None):
@@ -425,7 +377,6 @@ class FreezingLineOverlay(BackgroundLayer):
             return []
         g = cached_grid(lat0, lon0, t)
         if g is not None and getattr(g, "_frz_lines", None) is not None:
-            # a loop going back and forth over an hour: the other hour's line is already made
             self._set(g, want)
             self.changed.emit()
             return []
@@ -438,7 +389,6 @@ class FreezingLineOverlay(BackgroundLayer):
                 g2._frz_lines = freezing_lines(g2)
             if grid_key(self.view.lat0, self.view.lon0, self.time_fn()) == want:
                 self._set(g2, want)
-        # (named by the hour: each hour's grid is fetched once, and a loop over two hours shows each its own)
         return [(f"frz {want}", work, 0)]
 
     def _set(self, g, key):
@@ -451,7 +401,7 @@ class FreezingLineOverlay(BackgroundLayer):
             self.refresh()
 
     def paint(self, painter, vt, panel, view):
-        g = self.grid                  # (its lines come with it: a worker swapping the grid can't mix two hours)
+        g = self.grid
         lines = getattr(g, "_frz_lines", None)
         if not self.enabled() or lines is None or g.center != canonical(view.lat0, view.lon0):
             return
@@ -485,7 +435,6 @@ class FreezingLineOverlay(BackgroundLayer):
 
     @staticmethod
     def _offset(g, view):
-        """Where the grid's centre is on the map, km (the site list's position vs the map's: usually 0)."""
         if g.center == (view.lat0, view.lon0):
             return 0.0, 0.0
         from ..products.geometry import aeqd_forward
@@ -520,7 +469,6 @@ SNOW_FILE = re.compile(r"sfav2_CONUS_(\d+)h_(\d{10})(?:_grid184)?\.grb2")
 
 
 def snowfall_files(month_html: str, hours: int) -> list:
-    """[(valid time, file name)] of an NOHRSC month listing for one accumulation period, oldest first."""
     out = {}
     for m in SNOW_FILE.finditer(month_html):
         if int(m.group(1)) != hours:

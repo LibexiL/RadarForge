@@ -1,7 +1,3 @@
-"""Surface observations (ASOS / METAR stations) as station plots: temperature, dew point, sky cover
-and a wind barb. Current conditions from the Iowa Environmental Mesonet:
-  https://mesonet.agron.iastate.edu/api/1/currents.json?network=OK_ASOS
-"""
 from __future__ import annotations
 
 import math
@@ -23,7 +19,6 @@ SKY_FRAC = {"CLR": 0, "SKC": 0, "NCD": 0, "NSC": 0, "FEW": 0.25, "SCT": 0.5, "BK
 
 
 def states_near(lat, lon, km=480.0) -> list:
-    """US state codes of radar sites within `km` (the radar network doubles as a state lookup)."""
     out = set()
     for s in all_sites().values():
         if s.country in ("USA", "US", "") and len(s.state) == 2 and haversine_km(lat, lon, s.lat, s.lon) <= km:
@@ -89,13 +84,12 @@ def describe(o) -> str:
 
 
 def barb_lines(cx, cy, drct, kts, length=22.0):
-    """Wind barb as (lines, pennant triangles) in screen pixels; the staff points into the wind."""
     a = math.radians(drct)
     ux, uy = math.sin(a), -math.cos(a)           # screen: up is -y
     tip = (cx + ux * length, cy + uy * length)
     lines = [QLineF(cx, cy, *tip)]
     tris = []
-    px, py = -uy, ux                              # perpendicular (barbs on the clockwise side)
+    px, py = -uy, ux
     k = int(round(kts / 5.0)) * 5
     pos = 0.0
     step = 4.0
@@ -175,8 +169,6 @@ class SurfaceObsOverlay(BackgroundLayer):
         return self._xy
 
     def paint(self, painter, vt, panel, view):
-        """Drawn once into a picture and reused until new observations come in (hundreds of station plots
-        take a while to draw)."""
         if not self.enabled():
             return
         xy = self._project(view)

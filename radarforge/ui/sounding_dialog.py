@@ -1,4 +1,3 @@
-"""Model sounding window: Skew-T, hodograph and severe-weather numbers for a point on the map."""
 from __future__ import annotations
 
 import math
@@ -193,7 +192,7 @@ class SoundingDialog(QDialog):
     def __init__(self, main, lat, lon, model="RAP", valid=None):
         super().__init__(main)
         self.main = main
-        self.valid = valid               # a forecast time to open at (from the Models view), or None
+        self.valid = valid
         self.lat, self.lon = lat, lon
         self.profiles = []
         self.cur = None
@@ -244,7 +243,7 @@ class SoundingDialog(QDialog):
         lay.addWidget(split, 1)
         self.status = QLabel("")
         lay.addWidget(self.status)
-        self.relay = _Relay(self)            # goes away with the window, so a late answer is dropped
+        self.relay = _Relay(self)
         self.relay.done.connect(self._loaded)
         self.load()
 
@@ -265,7 +264,7 @@ class SoundingDialog(QDialog):
             try:
                 relay.done.emit(res, err)
             except RuntimeError:
-                pass                              # the window was closed meanwhile
+                pass
         threading.Thread(target=work, daemon=True).start()
 
     def _loaded(self, profiles, err):
@@ -284,7 +283,6 @@ class SoundingDialog(QDialog):
         self._show()
 
     def _archive_time(self):
-        """The frame's time when looking at a past case (older than 3 hours), else None (latest run)."""
         from datetime import datetime, timezone
         if self.valid is not None:
             return None                  # a forecast: the newest run
@@ -295,7 +293,6 @@ class SoundingDialog(QDialog):
         return t
 
     def _nearest_index(self):
-        """The forecast hour closest to the radar frame shown (or now)."""
         from datetime import datetime, timezone
         f = self.main.current_frame()
         t = self.valid or getattr(f, "time", None) or datetime.now(timezone.utc)

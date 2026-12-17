@@ -1,15 +1,3 @@
-"""Live Level II from a GR2Analyst-style polling server (instead of NOAA's buckets on AWS).
-
-A polling server has one folder per radar with a dir.list file naming the newest volumes, one per line as
-"<size> <file name>" (some servers list names only):
-
-    https://mesonet-nexrad.agron.iastate.edu/level2/raw/KTLX/dir.list
-    https://mesonet-nexrad.agron.iastate.edu/level2/raw/KTLX/KTLX_20261007_201643  (or ..._201643.bz2)
-
-Each file is a whole Archive II volume; the newest one grows while the radar scans, so it is fetched again
-with a byte-range request for just the new part (what the servers ask clients to do). Subscription servers
-take a user name and password in the address: https://user:password@server/path/.
-"""
 from __future__ import annotations
 
 import os
@@ -35,7 +23,6 @@ class PollFile:
 
 
 def parse_dir_list(text: str, site: str = "") -> list:
-    """Volumes listed in a dir.list, oldest first. Lines are "<size> <name>" or just "<name>"."""
     out = {}
     for line in (text or "").splitlines():
         tok = line.split()
@@ -60,7 +47,6 @@ def parse_dir_list(text: str, site: str = "") -> list:
 
 
 def server_label(url: str, servers=None) -> str:
-    """A short name for a source: the saved server's name, or its host."""
     if not url or url == "aws":
         return "NOAA on AWS"
     for s in servers or []:
@@ -92,7 +78,7 @@ class PollingClient:
         self.busy = False
         self.cancelled = False
         self.failures = 0
-        self._have: dict = {}            # file name -> (bytes we have, path)
+        self._have: dict = {}
         host = urlsplit(self.base).hostname or "server"
         self.dir = CACHE_DIR / "poll" / re.sub(r"[^A-Za-z0-9.-]", "_", host) / self.site
 
@@ -113,8 +99,6 @@ class PollingClient:
         return self._have.get(name, (0, None))[0]
 
     def fetch(self, pf: PollFile):
-        """Downloads [pf] (only the new bytes when part of it is already here). Returns the local path of the
-        whole file, or None when nothing changed."""
         have, old_path = self._have.get(pf.name, (0, None))
         if pf.size is not None and have and pf.size <= have:
             return None
@@ -122,7 +106,7 @@ class PollingClient:
         head = b""
         if have and old_path and os.path.exists(old_path):
             r = self._get(url, {"Range": f"bytes={have}-"})
-            if r.status_code == 416:            # nothing new
+            if r.status_code == 416:
                 return None
             r.raise_for_status()
             if r.status_code == 206:
@@ -136,7 +120,6 @@ class PollingClient:
         if not data or len(data) <= have:
             return None
         self.dir.mkdir(parents=True, exist_ok=True)
-        # a new name for every revision: decoded volumes are cached by path
         path = self.dir / f"{pf.name}.{len(data)}"
         tmp = path.with_name(path.name + ".part")
         tmp.write_bytes(data)

@@ -1,4 +1,3 @@
-"""GRLevelX placefile support: parsing, fetching, refreshing and drawing."""
 from __future__ import annotations
 
 import hashlib
@@ -23,7 +22,6 @@ NM = 1.852
 
 
 # --------------------------------------------------------------------------- #
-# model
 # --------------------------------------------------------------------------- #
 @dataclass
 class PFFont:
@@ -45,11 +43,11 @@ class PFIconFile:
 
 @dataclass
 class PFItem:
-    kind: str                      # line, polygon, triangles, text, icon, place, image
+    kind: str
     lat: np.ndarray                # anchor or vertex latitudes
     lon: np.ndarray
     color: tuple = (255, 255, 255, 255)
-    colors: list | None = None     # per-vertex colours (triangles/polygons)
+    colors: list | None = None
     width: float = 1.0
     text: str = ""
     hover: str = ""
@@ -57,7 +55,7 @@ class PFItem:
     angle: float = 0.0
     icon_file: int = 1
     icon_num: int = 1
-    offsets: np.ndarray | None = None   # pixel offsets (Object children)
+    offsets: np.ndarray | None = None
     threshold: float = 999.0
     t0: datetime | None = None
     t1: datetime | None = None
@@ -80,7 +78,7 @@ class Placefile:
     error: str = ""
     enabled: bool = True
     _proj: tuple | None = None
-    _arrays: tuple | None = None       # (bounds N x 4, zoom thresholds, time ranges N x 2, any timed), see _project
+    _arrays: tuple | None = None
 
 
 _num = re.compile(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?")
@@ -142,7 +140,7 @@ def parse_placefile(text: str, url: str = "") -> Placefile:
                 nums = [float(p) for p in parts if p != ""]
             except ValueError:
                 continue
-            if not all(math.isfinite(n) for n in nums):        # ("inf" / "nan" parse, but can't be drawn)
+            if not all(math.isfinite(n) for n in nums):
                 continue
             block["verts"].append(nums)
             continue
@@ -214,7 +212,6 @@ def parse_placefile(text: str, url: str = "") -> Placefile:
 
 
 def _ff(x) -> float:
-    """A finite number (an "inf" / "nan" position raises ValueError, skipping that line)."""
     v = float(x)
     if not math.isfinite(v):
         raise ValueError(x)
@@ -223,7 +220,6 @@ def _ff(x) -> float:
 
 def _anchor(it: PFItem, obj):
     if obj is not None:
-        # inside an Object the first two numbers are pixel offsets (x right, y up)
         it.offsets = np.array([[float(it.lat[0]), float(it.lon[0])]])
         it.lat = np.array([obj[0]])
         it.lon = np.array([obj[1]])
@@ -261,7 +257,6 @@ def _finish_block(b, obj) -> list:
 
 
 # --------------------------------------------------------------------------- #
-# fetching
 # --------------------------------------------------------------------------- #
 def _fetch_bytes(url: str, timeout=30) -> bytes:
     if url.startswith(("http://", "https://")):
@@ -274,7 +269,6 @@ def _fetch_bytes(url: str, timeout=30) -> bytes:
 
 
 def _local_path(url: str) -> str:
-    """A local file path from 'file://…' or a plain path (works for C:\\… paths on Windows)."""
     if url.lower().startswith("file:"):
         from urllib.parse import urlparse
         from urllib.request import url2pathname
@@ -330,7 +324,6 @@ def _cached_image(url: str) -> QImage:
 
 
 # --------------------------------------------------------------------------- #
-# manager + overlay
 # --------------------------------------------------------------------------- #
 class PlacefileManager(QObject):
     changed = Signal()
@@ -422,8 +415,6 @@ class PlacefileManager(QObject):
 
     # ------------------------------------------------------------------ drawing
     def _project(self, pf, lat0, lon0):
-        """Every item in km around the radar, with what picking the visible ones needs as arrays (bounds, zoom
-        thresholds, time ranges): a big placefile is then sorted in one go instead of item by item."""
         if pf._proj == (lat0, lon0):
             return
         items = pf.items
@@ -442,7 +433,6 @@ class PlacefileManager(QObject):
         pf._proj = (lat0, lon0)
 
     def _time_mask(self, pf):
-        """Items of a placefile with time ranges that apply at the frame's time (None: no time ranges)."""
         _b, _thr, tr, timed = pf._arrays
         t = self.frame_time
         if not timed or t is None:
@@ -488,8 +478,6 @@ class PlacefileManager(QObject):
         self.paint(painter, vt, panel, view, below=True)
 
     def paint(self, painter, vt, panel, view, below=False):
-        """Drawn once into a picture and reused (a big placefile takes a long time to draw): again when a file
-        is reloaded or switched, the radar changes, or the frame's time changes which items apply."""
         files = self._files(below)
         if not files:
             return
@@ -504,8 +492,6 @@ class PlacefileManager(QObject):
 
     @staticmethod
     def _shown_thresholds(files, vt):
-        """How many of the files' zoom thresholds the view is inside: the picture changes only when zooming
-        crosses one (most placefiles show everything at every zoom)."""
         zoom_nm = vt.km_across / NM / 2.0
         n = 0
         for pf in files:

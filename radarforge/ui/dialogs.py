@@ -1,4 +1,3 @@
-"""Dialogs: site picker, archive browser, placefile manager, storm motion."""
 from __future__ import annotations
 
 import threading
@@ -154,9 +153,6 @@ class ArchiveDialog(QDialog):
         day = datetime(d.year(), d.month(), d.day(), tzinfo=timezone.utc).date()
         self.list.clear()
         self.list.addItem("Listing…")
-        # a plain thread, answering with its request number: a slower earlier listing (another radar or day)
-        # can't replace a newer one, and closing the dialog mid-listing is safe (a QThread parented to the
-        # dialog was destroyed while still running)
         self._req += 1
         req, site, relay = self._req, self.site.text().strip().upper(), self._lister
 
@@ -173,7 +169,7 @@ class ArchiveDialog(QDialog):
 
     def _listed(self, req, res):
         if req != self._req:
-            return                                     # an older listing
+            return
         self.list.clear()
         if isinstance(res, Exception):
             self.list.addItem(f"Error: {res}")
@@ -199,8 +195,6 @@ class ArchiveDialog(QDialog):
 
 # --------------------------------------------------------------------------- #
 class PlacefilePanel(QWidget):
-    """Placefile list with On / Below-radar checkboxes (used in the side panel and the dialog)."""
-
     def __init__(self, manager, parent=None, compact=False):
         super().__init__(parent)
         self.m = manager

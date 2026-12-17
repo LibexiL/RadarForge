@@ -1,4 +1,3 @@
-"""Update check and installer pieces: versions, release parsing, install detection, downloads, ZIPs, AppImage swap."""
 import hashlib
 import http.server
 import os
@@ -72,7 +71,6 @@ def test_combined_notes():
 
 # ----------------------------------------------------------------------------- what to install
 def test_assets_must_match_the_release_version():
-    """A setup built from an un-bumped version would reinstall the old version forever."""
     rel = updater.parse_releases([_gh_release("v1.11.0", [("RadarForge-Setup-1.10.0.exe", 1),
                                                           ("RadarForge-1.10.0-x86_64.AppImage", 1),
                                                           ("RadarForge-1.10.0.zip", 1)])])[0]
@@ -103,13 +101,11 @@ def test_pick_asset_and_plan():
 
 
 def test_plan_waits_for_ci_builds():
-    """Right after a release only the ZIP is there; the installer and AppImage come a few minutes later."""
     rel = updater.parse_releases([_gh_release("v1.11.0", [("RadarForge-1.11.0.zip", 9_000_000)])])[0]
     p = updater.plan(Install("windows-setup"), rel)
     assert p.waiting and not p.button and "Windows installer" in p.text
     assert updater.plan(Install("appimage", Path("/a.AppImage")), rel, machine="x86_64").waiting
     assert updater.plan(Install("linux-venv"), rel).button          # source installs only need the ZIP
-    # no ZIP attached at all: GitHub's own archive of the tag works for source installs
     bare = updater.parse_releases([_gh_release("v1.11.0")])[0]
     a = updater.pick_asset(bare, "linux-venv")
     assert a.url.endswith("/zipball/v1.11.0") and a.name == "RadarForge-1.11.0-source.zip"
@@ -121,7 +117,6 @@ def test_detect_install(tmp_path):
     pkg = tmp_path / "site" / "radarforge"
     pkg.mkdir(parents=True)
     env = {"HOME": str(home)}
-    # AppImage: the packaged program running from the AppImage's mount ($APPDIR)
     ai = tmp_path / "RadarForge-1.10.0-x86_64.AppImage"
     ai.write_bytes(b"x")
     mount = tmp_path / ".mount_RadarAbc"
@@ -134,7 +129,6 @@ def test_detect_install(tmp_path):
     # $APPIMAGE pointing nowhere is ignored
     assert updater.detect_install(env={**aienv, "APPIMAGE": str(tmp_path / "gone")}, frozen=True, plat="linux",
                                   executable=exe, package_dir=pkg).kind == "manual"
-    # ... and so is one inherited from another AppImage (a terminal or editor started from an AppImage)
     other = tmp_path / "Kate-24.08-x86_64.AppImage"
     other.write_bytes(b"x")
     kate = {**env, "APPIMAGE": str(other), "APPDIR": str(tmp_path / ".mount_Kate")}
@@ -144,7 +138,6 @@ def test_detect_install(tmp_path):
     venv0.mkdir(parents=True)
     assert updater.detect_install(env=kate, frozen=False, plat="linux", prefix=venv0,
                                   package_dir=pkg).kind == "linux-venv"
-    # the Windows installer leaves its uninstaller beside RadarForge.exe
     app = tmp_path / "Programs" / "RadarForge"
     app.mkdir(parents=True)
     (app / "RadarForge.exe").write_bytes(b"")
@@ -153,14 +146,12 @@ def test_detect_install(tmp_path):
     (app / "unins000.exe").write_bytes(b"")
     assert updater.detect_install(env=env, frozen=True, plat="win32", executable=app / "RadarForge.exe",
                                   package_dir=pkg).kind == "windows-setup"
-    # install.sh: ~/.local/share/radarforge/venv (or $XDG_DATA_HOME)
     venv = home / ".local" / "share" / "radarforge" / "venv"
     assert updater.detect_install(env=env, frozen=False, plat="linux", prefix=venv, package_dir=pkg).kind == "linux-venv"
     xdg = tmp_path / "xdg"
     (xdg / "radarforge" / "venv").mkdir(parents=True)
     assert updater.detect_install(env={**env, "XDG_DATA_HOME": str(xdg)}, frozen=False, plat="linux",
                                   prefix=xdg / "radarforge" / "venv", package_dir=pkg).kind == "linux-venv"
-    # install.bat: %LOCALAPPDATA%\RadarForge\venv
     local = tmp_path / "Local"
     (local / "RadarForge" / "venv").mkdir(parents=True)
     assert updater.detect_install(env={**env, "LOCALAPPDATA": str(local)}, frozen=False, plat="win32",
@@ -283,7 +274,6 @@ def test_extract_zip_and_find_program(tmp_path):
     root = updater.extract_zip(z, tmp_path / "out")
     prog = updater.find_program(root)
     assert prog == root / "RadarForge" and updater.program_version(prog) == "1.11.0"
-    # GitHub's own archive puts everything in "LibexiL-RadarForge-<sha>/"
     z2 = tmp_path / "gh.zip"
     _zip(z2, {"LibexiL-RadarForge-abc123/radarforge/__init__.py": '__version__ = "1.11.0"',
               "LibexiL-RadarForge-abc123/pyproject.toml": ""})
@@ -344,7 +334,7 @@ def test_replace_appimage_while_running(tmp_path):
     updater.replace_appimage(new, target)
     assert target.read_bytes() == b"new version" and not new.exists()
     assert target.stat().st_mode & stat.S_IXUSR
-    assert held.read() == b"old"                    # still readable by the old process
+    assert held.read() == b"old"
     held.close()
 
 
@@ -432,7 +422,6 @@ def test_clear_old_downloads(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="LD_LIBRARY_PATH is Linux only")
 def test_clean_env_for_frozen_builds(monkeypatch):
-    """Programs started from the packaged app must not look like PyInstaller children of it."""
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", "/tmp/.mount_abc/usr/lib/radarforge/_internal", raising=False)
     monkeypatch.setenv("_PYI_ARCHIVE_FILE", "/tmp/.mount_abc/usr/lib/radarforge/RadarForge")
@@ -444,7 +433,7 @@ def test_clean_env_for_frozen_builds(monkeypatch):
     assert env["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
     assert env["LD_LIBRARY_PATH"] == "/opt/mine" and "LD_LIBRARY_PATH_ORIG" not in env
     monkeypatch.delenv("LD_LIBRARY_PATH_ORIG")
-    env = updater.clean_env()                       # no saved value: drop only the bundle's own folder
+    env = updater.clean_env()
     assert env["LD_LIBRARY_PATH"] == "/opt/mine"
     monkeypatch.setenv("LD_LIBRARY_PATH", "/tmp/.mount_abc/usr/lib/radarforge/_internal")
     assert "LD_LIBRARY_PATH" not in updater.clean_env()
