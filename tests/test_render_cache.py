@@ -334,3 +334,56 @@ def test_county_based_warnings_drawn_once_then_stamped():
     ov.alerts = ov.alerts + [W.Alert("Winter Weather Advisory", [ring + (1.0, 0.0)], "y", t, t, uid="b")]
     paint()
     assert ov._area_pic.renders == 2                             # another alert: drawn again
+
+
+# --------------------------------------------------------------------------- 1.33.1: one grid per radar
+def test_the_map_and_a_scan_file_share_a_radars_grid():
+    from radarforge.data.sites import get_site
+    from radarforge.features import winter
+    site = get_site("KTLX")
+    t = utc(2026, 12, 16, 20, 10)
+    file_pos = (35.33305740356445, -97.27748107910156)              # KTLX's own files
+    assert (round(site.lon, 3), round(file_pos[1], 3)) == (-97.278, -97.277)    # (rounded apart, they were 2 grids)
+    assert winter.grid_key(*file_pos, t) == winter.grid_key(site.lat, site.lon, t)
+    assert winter.canonical(10.0, 10.0) == (10.0, 10.0)             # nowhere near a radar: left as it is
+
+
+def test_ptype_images_are_remade_only_for_their_own_grid(monkeypatch):
+    from radarforge.features import winter
+    from radarforge.products.engine import ProductEngine
+
+    class F:
+        site, time, uid, l2_rev = "KTLX", utc(2026, 12, 16, 20, 10), 1, 0
+
+        def level2_if_ready(self):
+            return None
+    winter._GRIDS.clear()
+    winter._FAILED.clear()
+    e = ProductEngine.__new__(ProductEngine)
+    k0 = ProductEngine._key(e, F(), "PTYPE", 0)
+    site = (35.33336, -97.27776)
+
+    def put(t):
+        key = winter.grid_key(*site, t)
+        with winter._LOCK:
+            winter._GRIDS[key] = _grid(winter.canonical(*site), key[2])
+            winter.VERSION[0] += 1
+    put(utc(2026, 12, 16, 22))                                       # another hour (or the freezing line's)
+    assert ProductEngine._key(e, F(), "PTYPE", 0) == k0              # this scan's image stays
+    put(F.time)                                                      # its own hour's grid arrives
+    assert ProductEngine._key(e, F(), "PTYPE", 0) != k0              # now it's made with it
+
+
+def test_line_simplification_stays_close():
+    from radarforge.features.winter import _decimate
+    rng = np.random.default_rng(2)
+    ang = np.cumsum(rng.normal(0, 0.5, 4000))
+    pts = np.cumsum(np.stack([np.cos(ang), np.sin(ang)], 1) * 1.5, axis=0)     # a wiggly 1.5 km-step line
+    for tol in (0.3, 1.2, 2.4):
+        q = _decimate(pts, tol)
+        assert len(q) < len(pts) and (q[0] == pts[0]).all() and (q[-1] == pts[-1]).all()
+        a, b = q[:-1], q[1:]
+        d = b - a
+        u = np.clip(((pts[:, None, :] - a[None]) * d[None]).sum(2) / ((d ** 2).sum(1)[None] + 1e-12), 0, 1)
+        err = np.sqrt(((pts[:, None, :] - (a[None] + u[..., None] * d[None])) ** 2).sum(2)).min(1).max()
+        assert err <= tol * 1.1

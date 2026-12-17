@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.33.1 – 2026-12-16
+
+**The freezing line really doesn't slow things down now.**
+
+- The real cause: the freezing line and the precipitation type (both on in winter mode) fetched separate model
+  grids for the same radar, because the map uses the radar's position from the site list and the scans' files
+  give it a few metres away (KTLX's two longitudes round to -97.278 and -97.277). Each grid the freezing line
+  fetched then threw away every scan's precipitation-type image, so they were all made and sent to the
+  graphics card again – once an hour live, and for every hour of an archive loop. A long loop could even push
+  grids it still needed out of the cache and keep going round. Now both use one grid per radar per hour,
+  precipitation-type images are made again only when their own hour's grid arrives, and 48 grids are kept
+  instead of 12.
+- Working out the freezing line from a new grid took about a second of the program's time (and held
+  everything else up while it ran); it now takes about 30 ms.
+
 ## 1.33.0 – 2026-12-16
 
 **Winter mode is smooth again, and the whole map is quicker.**

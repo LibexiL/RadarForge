@@ -372,9 +372,6 @@ class ProductEngine:
             return (s["velocity_filter"],)
         if pid in ("MESH", "POSH"):
             return (s["freezing_level_ft"], s["minus20_level_ft"])
-        if pid == "PTYPE":
-            from ..features import winter
-            return (winter.VERSION[0],)
         return ()
 
     def _key(self, frame, pid, tilt_index):
@@ -385,7 +382,26 @@ class ProductEngine:
             return ("L3", prod.uid, pid, dl) if prod is not None else ("L3none", frame.uid, frame.revision, pid,
                                                                         tilt_index)
         ti = tilt_index if p.tilted else -1
+        if pid == "PTYPE":
+            # its own grid (the hour of the scan): another hour's grid, or the freezing line's, doesn't remake it
+            from ..features import winter
+            where = self._ptype_where(frame)
+            token = winter.grid_token(where[0], where[1], frame.time) if where is not None else None
+            return (frame.uid, frame.l2_rev, pid, ti, token)
         return (frame.uid, frame.l2_rev, pid, ti, self._sig(pid))
+
+    @staticmethod
+    def _ptype_where(frame, vol=None):
+        """The radar's position for its precipitation-type grid: the site list's (as the map and the freezing
+        line use), else the scan's own."""
+        from ..data.sites import get_site
+        site = get_site(frame.site) if frame.site else None
+        if site is not None:
+            return site.lat, site.lon
+        vol = vol if vol is not None else frame.level2_if_ready()
+        if vol is not None and vol.lat is not None and vol.lon is not None:
+            return vol.lat, vol.lon
+        return None
 
     # ---------------------------------------------------------------- main
     def image(self, frame, pid: str, tilt_index: int = 0, cache: bool = True):
@@ -415,6 +431,12 @@ class ProductEngine:
         try:
             img = self._compute(frame, pid, tilt_index, key)
             self._put(key, img)
+            if pid == "PTYPE":
+                # its grid came in while it was made: kept under the key that now names that grid too (else the
+                # next look would make it again)
+                key2 = self._key(frame, pid, tilt_index)
+                if key2 != key:
+                    self._put(key2, img)
             return img
         finally:
             with self._lock:
@@ -434,7 +456,7 @@ class ProductEngine:
         if not tilts:
             return None
         tilt = tilts[max(0, min(tilt_index, len(tilts) - 1))]
-        return self._tilt_image(vol, tilt, p, key)
+        return self._tilt_image(vol, tilt, p, key, frame)
 
     # ---------------------------------------------------------------- level II
     @staticmethod
@@ -495,7 +517,7 @@ class ProductEngine:
             sw._rf_dealiased = (level, dv)
         return dv.astype(np.float32)
 
-    def _tilt_image(self, vol, tilt, p, key):
+    def _tilt_image(self, vol, tilt, p, key, frame=None):
         pid = p.id
         label = tilt.label
         if p.kind == "moment":
@@ -551,9 +573,13 @@ class ProductEngine:
             ref = self.moment_values(sw, "REF", rf=False)
             _order, az, _lo, _hi = self._sorted_sweep(sw)
             grid = None
-            if vol.lat is not None and vol.lon is not None:
+            where = self._ptype_where(frame, vol) if frame is not None else (
+                (vol.lat, vol.lon) if vol.lat is not None and vol.lon is not None else None)
+            if where is not None:
                 try:
-                    grid = winter.surface_grid(vol.lat, vol.lon, sw.start_time or vol.start_time)
+                    # the scan's time (not the tilt's), as its cache key has it
+                    t = (frame.time if frame is not None else None) or vol.start_time
+                    grid = winter.surface_grid(where[0], where[1], t)
                 except Exception as exc:
                     print("precipitation type:", exc)
             out = winter.ptype_values(ref, az, m.first_gate, m.gate_spacing, float(sw.elevation), grid)

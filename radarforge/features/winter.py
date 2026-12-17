@@ -61,7 +61,9 @@ class SurfaceGrid:
 _GRIDS: "OrderedDict" = OrderedDict()
 _LOCK = threading.Lock()
 _FAILED: dict = {}
-VERSION = [0]                       # bumps when a new grid arrives (the PTYPE images are made again)
+VERSION = [0]                       # bumps when a new grid arrives
+GRIDS_KEPT = 48                     # ~1.2 MB each: a long loop over many hours, for a few radars (12 used to be
+                                    # too few for a multi-hour loop: grids pushed out were fetched again, and again)
 
 
 def _hours_for(t: datetime):
@@ -128,11 +130,50 @@ def _unreachable(exc) -> bool:
     return isinstance(exc, (requests.ConnectionError, requests.Timeout))
 
 
+_CANON: dict = {}
+
+
+def canonical(lat0, lon0):
+    """A radar's position as the site list has it. The map is centred on the site list's position and a scan's
+    file gives the same radar a few metres away (KTLX: -97.27776 and -97.27748): rounded, those were two grids,
+    so the freezing line and the precipitation type each fetched their own, and every grid the freezing line
+    fetched made all the precipitation-type images again."""
+    k = (round(float(lat0), 4), round(float(lon0), 4))
+    c = _CANON.get(k)
+    if c is None:
+        c = (float(lat0), float(lon0))
+        try:
+            from ..data.sites import haversine_km, nearest_site
+            site = nearest_site(lat0, lon0, kinds=("wsr88d", "tdwr"))
+            if site is not None and haversine_km(lat0, lon0, site.lat, site.lon) < 2.0:
+                c = (float(site.lat), float(site.lon))
+        except Exception:
+            pass
+        _CANON[k] = c
+    return c
+
+
 def grid_key(lat0, lon0, t: datetime | None):
     """Which grid a radar's scan at t (None: now) uses: (lat, lon, the hour nearest t)."""
+    lat0, lon0 = canonical(lat0, lon0)
     t = (t or datetime.now(timezone.utc)).astimezone(timezone.utc)
     hour = (t + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
     return (round(lat0, 3), round(lon0, 3), hour)
+
+
+def grid_token(lat0, lon0, t: datetime | None):
+    """What a scan's precipitation type is made from, for its image's cache key: it changes only when that scan's
+    own grid arrives (or, after a failure, when it's time to try again), so a grid for another hour or for the
+    freezing line no longer makes every scan's image again."""
+    key = grid_key(lat0, lon0, t)
+    with _LOCK:
+        g = _GRIDS.get(key)
+        if g is not None:
+            return ("grid", id(g))
+        failed = _FAILED.get(key)
+    if failed is not None and time.time() - failed < 300:
+        return ("failed", failed)
+    return None
 
 
 def cached_grid(lat0, lon0, t: datetime | None):
@@ -151,6 +192,7 @@ _INFLIGHT: dict = {}                # key -> Event: a grid being fetched (others
 def surface_grid(lat0, lon0, t: datetime | None, wait=True):
     """The HRRR surface grid for the hour of t (None: now) around (lat0, lon0); None if it can't be had."""
     t = (t or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    lat0, lon0 = canonical(lat0, lon0)          # (everyone asking for a radar shares its grids)
     key = grid_key(lat0, lon0, t)
     hour = key[2]
     with _LOCK:
@@ -233,7 +275,7 @@ def _fetch_surface_grid(lat0, lon0, t, key, hour):
         g = SurfaceGrid(codes, t2f, run + timedelta(hours=fh), PTYPE_HALF_KM, (lat0, lon0), label)
         with _LOCK:
             _GRIDS[key] = g
-            while len(_GRIDS) > 12:
+            while len(_GRIDS) > GRIDS_KEPT:
                 _GRIDS.popitem(last=False)
             VERSION[0] += 1
         return g
@@ -308,7 +350,7 @@ def freezing_lines(g: SurfaceGrid) -> FreezingLines:
     for tol in LINE_LODS_KM:
         items, longest = [], 0.0
         for pts in raw:
-            q = pts if tol == 0 else measure.approximate_polygon(pts, tol)
+            q = pts if tol == 0 else _decimate(pts, tol)
             if len(q) < 2:
                 continue
             longest = max(longest, float(np.hypot(*np.diff(q, axis=0).T).max()))
@@ -317,6 +359,28 @@ def freezing_lines(g: SurfaceGrid) -> FreezingLines:
         lods.append((tol, longest, items))
     labels = [(float(p[len(p) // 2, 0]), float(p[len(p) // 2, 1])) for p in raw if len(p) > 40]
     return FreezingLines(lods, labels)
+
+
+def _decimate(pts, tol):
+    """The line with the points that lie (nearly) on the way between their neighbours dropped: it stays within
+    about tol (km) of the original. A few vectorised passes, each dropping every other such point: skimage's
+    approximate_polygon (Douglas-Peucker, in Python) took about a second for a real grid's line, holding up the
+    whole program while it ran."""
+    step = tol / 2.0                       # (errors add up a little over the passes)
+    for _ in range(5):
+        if len(pts) < 4:
+            break
+        a, b, c = pts[:-2], pts[1:-1], pts[2:]
+        ac, ab = c - a, b - a
+        # distance from b to the segment a-c (not the whole line through them: a spike doubling back would look flat)
+        u = np.clip((ab * ac).sum(1) / ((ac * ac).sum(1) + 1e-12), 0.0, 1.0)
+        dist = np.hypot(*(ab - u[:, None] * ac).T)
+        drop = dist < step
+        drop[1::2] = False                 # never two neighbours in one pass
+        if not drop.any():
+            break
+        pts = pts[np.concatenate([[True], ~drop, [True]])]
+    return pts
 
 
 def _visible_runs(pts, bounds, box):
@@ -389,8 +453,9 @@ class FreezingLineOverlay(BackgroundLayer):
     def paint(self, painter, vt, panel, view):
         g = self.grid                  # (its lines come with it: a worker swapping the grid can't mix two hours)
         lines = getattr(g, "_frz_lines", None)
-        if not self.enabled() or lines is None or g.center != (view.lat0, view.lon0):
+        if not self.enabled() or lines is None or g.center != canonical(view.lat0, view.lon0):
             return
+        ox, oy = self._offset(g, view)
         font = QFont(view.font_small)
         font.setBold(True)
 
@@ -402,7 +467,7 @@ class FreezingLineOverlay(BackgroundLayer):
                 if bounds[2] < box[0] or bounds[0] > box[2] or bounds[3] < box[1] or bounds[1] > box[3]:
                     continue
                 for run in _visible_runs(pts, bounds, box):
-                    sx, sy = big.to_screen(run[:, 0], run[:, 1])
+                    sx, sy = big.to_screen(run[:, 0] + ox, run[:, 1] + oy)
                     paths.append(qpath([np.stack([sx, sy], 1)]))
             p.setPen(QPen(QColor(255, 255, 255, 210), 4.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             for path in paths:
@@ -412,10 +477,20 @@ class FreezingLineOverlay(BackgroundLayer):
                 p.drawPath(path)
             x0, y0, x1, y1 = big.world_bounds()
             for x, y in lines.labels:
+                x, y = x + ox, y + oy
                 if x0 <= x <= x1 and y0 <= y <= y1:
                     sx, sy = big.to_screen(x, y)
                     view._halo_text(p, sx + 4, sy - 4, "32°F", QColor(130, 170, 255), font)
-        self._pic.paint(painter, vt, (id(g), id(lines), font.key()), draw)
+        self._pic.paint(painter, vt, (id(g), id(lines), font.key(), view.lat0, view.lon0), draw)
+
+    @staticmethod
+    def _offset(g, view):
+        """Where the grid's centre is on the map, km (the site list's position vs the map's: usually 0)."""
+        if g.center == (view.lat0, view.lon0):
+            return 0.0, 0.0
+        from ..products.geometry import aeqd_forward
+        x, y = aeqd_forward(g.center[0], g.center[1], view.lat0, view.lon0)
+        return float(x), float(y)
 
     def caption(self):
         if not self.enabled() or self.grid is None:
@@ -427,6 +502,8 @@ class FreezingLineOverlay(BackgroundLayer):
         if not self.enabled() or g is None:
             return None
         n = g.t2f.shape[0]
+        ox, oy = self._offset(g, self.view)
+        x, y = x - ox, y - oy
         c = int((x + g.half_km) / (2 * g.half_km) * n)
         r = int((g.half_km - y) / (2 * g.half_km) * n)
         if not (0 <= r < n and 0 <= c < n):
