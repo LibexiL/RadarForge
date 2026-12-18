@@ -144,8 +144,10 @@ def _graphics(sym_block) -> list:
                 out.append(dict(kind="tvs", x=p["x"], y=p["y"], elevated=(t == "ETVS"), id=None))
                 continue
             if t == "HDA":
-                out.append(dict(kind="hail", x=p["x"], y=p["y"], poh=p.get("POH"),
-                                posh=p.get("POSH"), size=p.get("Max Size"), id=None))
+                def known(v):
+                    return None if v is None or v < 0 else v       # -999: not computed for this cell
+                out.append(dict(kind="hail", x=p["x"], y=p["y"], poh=known(p.get("POH")),
+                                posh=known(p.get("POSH")), size=known(p.get("Max Size")), id=None))
                 continue
             if "text" in p and "x" in p:
                 # MDA strength rank labels sit on the circle centre

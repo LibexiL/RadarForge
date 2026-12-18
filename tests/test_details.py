@@ -119,3 +119,12 @@ def test_hover_box_waits_then_follows():
     assert v._hover_box[0] == "Severe Thunderstorm Warning" and v._hover_box[1].x() == 30
     v.hide_hover()
     assert v._hover_box is None and not v._hover_timer.isActive()
+
+
+def test_hail_values_the_radar_did_not_compute_are_left_blank():
+    import os
+    from radarforge.data.level3 import read_level3
+    path = os.path.join(os.path.dirname(__file__), "data", "KOUN_SDUS64_NHITLX_201305202016")
+    hail = [g for g in read_level3(path).graphics if g["kind"] == "hail"]
+    assert hail and all(g["posh"] is None or g["posh"] >= 0 for g in hail)
+    assert any(g["posh"] is None for g in hail)                  # the -999s in the file

@@ -7,7 +7,7 @@ placefiles and colour tables, cross sections, a 3-D storm view, warnings, and th
 
 **100% free and open source** (MIT licence). No account, no ads, no subscription.
 
-![RadarForge showing the 2013 Moore, OK tornado: reflectivity, storm-relative velocity, correlation coefficient and azimuthal shear with warnings and Level III storm tracks](docs/screenshot.png)
+![RadarForge showing the 2013 Moore, OK tornado: reflectivity, storm-relative velocity, correlation coefficient and azimuthal shear with Level III storm tracks, forecast cones and the Storms table](docs/screenshot.png)
 
 ## Download
 
@@ -348,13 +348,13 @@ Drag a panel by its **tab**. Every place it can go is outlined, and a blue previ
 
 **Esc** cancels a drag. The dotted grip at the left of a tab bar moves the whole group.
 Each tab bar has a pop-out / dock-back button and a close button. Drag the dividers to resize.
-**Panels → Lock panel layout** prevents accidental moves; **Panels → Reset panel layout** restores the default.
+**≡ → Panels → Lock panel layout** prevents accidental moves; **≡ → Panels → Reset panel layout** restores the default.
 
-![Dragging the Warnings panel: the drop zone below the map is highlighted](docs/moving-panels.png)
+![Dragging the Alerts panel: the drop zone to the right of the map is highlighted](docs/moving-panels.png)
 
 ### Themes
 
-**View → Theme** switches theme. **Settings → Themes** shows previews and lets you make a new theme
+**≡ → View → Theme** switches theme. **Settings → Themes** shows previews and lets you make a new theme
 from any other (every interface and map colour and line width, with a live preview), import and
 export theme files, or delete your own. Dropping a `.rftheme` file onto the window imports and applies it.
 

@@ -155,7 +155,7 @@ def paint(painter, to_screen, cone: Cone, start: datetime, label_fn, halo_text, 
     from PySide6.QtGui import QColor, QFontMetricsF, QPen, QPolygonF
 
     edge = edge or QColor(255, 255, 255)
-    halo = QColor(0, 0, 0, 170)
+    halo = QColor(255, 255, 255, 190) if edge.lightness() < 110 else QColor(0, 0, 0, 170)
 
     def P(xy):
         return QPointF(*to_screen(*xy))

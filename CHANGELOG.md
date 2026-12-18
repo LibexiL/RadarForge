@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.33.3 – 2026-12-17
+
+- Hail values the radar didn't work out for a storm now show **—** in the Storms table and the hover text,
+  instead of **-999%**.
+- Storm track cones and their times are drawn dark on light maps (Daylight and other light themes), so they're
+  readable there too. Dark themes look the same as before.
+- README: new screenshots of the current layout – the main view, moving a panel, the Daylight theme and
+  Settings → Themes.
+
 ## 1.33.2 – 2026-12-17
 
 - The grey theme with the black map is now called **Graphite** (same colours). If you were using it, nothing changes.

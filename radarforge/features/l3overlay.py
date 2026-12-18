@@ -162,7 +162,10 @@ class Level3Overlay:
                 painter.drawEllipse(q, 1.8, 1.8)
         if cone is not None:
             label = self.label_fn or (lambda t: f"{t:%H:%MZ}")
-            stormcone.paint(painter, vt.to_screen, cone, st["start"], label, view._halo_text, ui_font(8, True))
+            light_map = view.bg.lightness() > 140
+            edge = QColor(30, 32, 38) if light_map else None
+            stormcone.paint(painter, vt.to_screen, cone, st["start"], label, view._halo_text, ui_font(8, True),
+                            edge=edge)
         elif g.get("fcst"):
             pts = [S(x, y) for x, y in g["fcst"]]
             painter.setPen(QPen(QColor(0, 0, 0, 140), 2.6))
@@ -232,7 +235,11 @@ class Level3Overlay:
                 d = math.hypot(g["x"] + ox - x, g["y"] + oy - y)
                 if d < tol * 1.5:
                     if kind == "hail":
-                        txt = f"Hail: POSH {g.get('posh')}%  POH {g.get('poh')}%  max {g.get('size')}\""
+                        def pct(v):
+                            return "—" if v is None else f"{v}%"
+                        size = g.get("size")
+                        txt = (f"Hail: POSH {pct(g.get('posh'))}  POH {pct(g.get('poh'))}  "
+                               f"max {'—' if size is None else f'{size}' + chr(34)}")
                     else:
                         txt = f"Storm {g.get('id') or ''}"
                         uv = stormcone.motion(g.get("fcst"))
