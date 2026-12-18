@@ -1,6 +1,6 @@
 # RadarForge
 
-A fast, GR2Analyst-style **NEXRAD weather radar viewer** for **Windows and Linux** – and on your phone with
+A fast, **NEXRAD weather radar viewer** for **Windows and Linux** – and on your phone with
 **[RadarForge for Android](https://github.com/LibexiL/RadarForge-Android)**.
 Live and archived Level II / Level III data, 1–6 linked panels, derived products, GRLevelX
 placefiles and colour tables, cross sections, a 3-D storm view, warnings, and themes.
@@ -69,7 +69,7 @@ keep the extracted files together – everything else is the program itself, sha
   echo tops, VIL, MESH/POSH, and the official Level III products (see [Products](#products)).
 * **Colour tables**: WxVortex reflectivity, Enhanced velocity (mph) and Heatseaker correlation coefficient by
   default (the earlier RadarForge tables are in `radarforge/products/palettes/classic`).
-* **GRLevelX compatible**: your GR2Analyst `.pal` colour tables and placefiles work as they are.
+* **All `.pal` colour tables and placefiles work as they are.
   Drop a `.pal` onto a panel to use it; placefiles can be drawn above or below the radar data.
 * **Warnings & storm reports** from the NWS (live) and the Iowa Environmental Mesonet (archive),
   with a warning list you can sort, filter and zoom to. The warning types on the map (Tornado, Severe, Flood,
@@ -265,7 +265,7 @@ whether to delete your settings and downloaded data too.
 | Change a panel's product or colour table | right-click the panel, or the drawer's **Radar** page |
 | Switch radar | click a radar square on the map, the radar button (top left), or **Ctrl+R** |
 | Live / archive / files | the data button in the top bar (**Live** / **Archive** / **Files**): its menu switches. **F5** (Radar → Reload live data) restarts the live feed. The badge at the bottom right shows how old the newest live data is |
-| Live data from a polling server | **Radar → Live data source**: NOAA on AWS (the default), Iowa State's Level II polling server, or any GR2Analyst-style polling server you add in **Settings → Loop & live** (subscription servers: `https://user:password@server/path/`). Archive data always comes from AWS |
+| Live data from a polling server | **Radar → Live data source**: NOAA on AWS (the default), Iowa State's Level II polling server you add in **Settings → Loop & live** (subscription servers: `https://user:password@server/path/`). Archive data always comes from AWS |
 | The drawer | The drawer at the right shows one page at a time; its buttons pick which: **Radar** (products, tilts, colour tables), **Layers**, **Weather**, **Alerts**, **Storms**, **Models**, **More**. Click the button that's on (or **F9**) to fold it away. Every menu is behind **≡** at the top left (**F10**); the tools (pan, cross section, measure, storm track, 3-D, storm motion, smoothing, dealias, trail) are down the left |
 | Weather and Layers | The drawer's **Weather** page has a switch for each kind of weather. **Severe**: warnings and watches, storm reports & chasers, SPC, storm tools, severe model maps. **Winter**: precipitation type, winter colours, freezing line, snowfall, winter warnings and reports, winter model maps. **Tropical**: storms, what's drawn, tropical model maps, past storms. Each starts with a **Set up the map for …** button (the presets). **Layers** (**F8**): warnings on/off, radar overlays, satellite & observations, radar display, map. Click a section title to fold it away |
 | Models view | **Models** at the top left, or **F6**. Pick the model, run and area on the toolbar and a field in the **Models** panel (or right-click a panel); every panel can show a different field. **← / →** step the forecast hours, **Space** plays them. Right-click → **sounding here** opens the model sounding for that hour |
