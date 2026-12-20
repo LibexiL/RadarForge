@@ -73,3 +73,47 @@ jobs:
           if ($code -ne 0) { Fail "radarforge --help exit $code" }
           if (-not (Test-Path "$env:LOCALAPPDATA\RadarForge\radarforge.bat")) { "missing radarforge.bat" | Set-Content $log; Fail "launcher" }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\RadarForge.lnk")) { "missing Start Menu shortcut" | Set-Content $log; Fail "shortcut" }
+
+  # the Windows setup updating a copy whose files a windowless RadarForge.exe still has open
+  # (leftover decoder processes), started the way ForgeHub starts it
+  setup-update:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Update over a leftover process
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install innosetup -y --no-progress | Out-Null
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          New-Item -ItemType Directory -Force dist\RadarForge\_internal | Out-Null
+          Add-Type -TypeDefinition 'public static class P { public static void Main() { System.Threading.Thread.Sleep(600000); } }' `
+            -OutputAssembly dist\RadarForge\RadarForge.exe -OutputType WindowsApplication
+          "x" | Set-Content dist\RadarForge\_internal\lib.pyd
+          git show v1.33.3:packaging/radarforge.iss | Set-Content packaging\old.iss
+          & $iscc /Q /DAppVersion=1.0.0 packaging\radarforge.iss; if ($LASTEXITCODE -ne 0) { throw "radarforge.iss 1.0.0 didn't compile" }
+          & $iscc /Q /DAppVersion=1.0.1 packaging\old.iss; if ($LASTEXITCODE -ne 0) { throw "old.iss 1.0.1 didn't compile" }
+          & $iscc /Q /DAppVersion=1.0.2 packaging\radarforge.iss; if ($LASTEXITCODE -ne 0) { throw "radarforge.iss 1.0.2 didn't compile" }
+          $dir = Join-Path $env:RUNNER_TEMP "RF Test's Folder"
+          function Setup($ver) {
+            $log = Join-Path $env:RUNNER_TEMP "setup-$ver.log"
+            $p = Start-Process "dist\RadarForge-Setup-$ver.exe" -Wait -PassThru -ArgumentList `
+              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CLOSEAPPLICATIONS", "`"/DIR=$dir`"", "`"/LOG=$log`""
+            return $p.ExitCode
+          }
+          function Leftovers { @(Get-Process -Name RadarForge -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir*" }) }
+          if ((Setup "1.0.0") -ne 0) { throw "first install failed" }
+          Start-Process (Join-Path $dir "RadarForge.exe"); Start-Sleep 2
+          if ((Leftovers).Count -ne 1) { throw "the stand-in leftover process didn't start" }
+          $old = Setup "1.0.1"
+          "1.33.3's setup over a leftover process: exit code $old"
+          if ((Leftovers).Count -eq 0) { Start-Process (Join-Path $dir "RadarForge.exe"); Start-Sleep 2 }
+          $new = Setup "1.0.2"
+          "this setup over a leftover process: exit code $new"
+          Get-Content (Join-Path $env:RUNNER_TEMP "setup-1.0.2.log") -Tail 25
+          if ($new -ne 0) { throw "the update failed with exit code $new" }
+          if ((Leftovers).Count -ne 0) { throw "the leftover process is still running" }

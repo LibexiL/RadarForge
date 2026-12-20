@@ -2,13 +2,23 @@
 
 ## 1.33.4 – 2026-12-20
 
-**Update checks are more reliable.**
+**No more leftover RadarForge processes, and updates install again.**
 
-- RadarForge used to check for new versions only through GitHub's API, which allows 60 requests an hour per
-  internet connection, shared by every program on it. When that ran out, or the API answered with an error,
-  the check quietly failed. Now it falls back to GitHub's release page, which that limit doesn't cover, and
-  still finds the new version, its installer and its notes.
-- A failed update check is now written to the log file. Before, it wasn't recorded anywhere.
+- On Windows, RadarForge's background decoders could keep running after RadarForge closed, and pile up over
+  days (they show as many "RadarForge" entries in Task Manager). The model and winter-mode decoders were never
+  stopped on close, and a check meant to end decoders when RadarForge goes away never worked on Windows. Now
+  closing RadarForge stops every decoder, and Windows itself ends them if RadarForge ever exits any other way
+  (a crash, or being ended from Task Manager).
+- Those leftovers kept RadarForge's files open, so updates failed – through ForgeHub as "the installer exited
+  with code 5", and from inside RadarForge, which closed for the update but stayed on the old version. The installer now
+  ends any leftover RadarForge process from its folder first, and force-closes a RadarForge that won't close.
+- With two copies of RadarForge on one computer (say, an installed one and one run from a download), the newer
+  one's daily update check stopped the older one from checking, so the older one never offered its update.
+  Each version now checks for itself.
+- Update checks no longer rely on GitHub's API alone. It allows 60 requests an hour per internet connection,
+  shared by every program on it; when that ran out, or the API answered with an error, the check quietly
+  failed. Now RadarForge falls back to GitHub's release page, which that limit doesn't cover.
+- A failed update check is now written to the log file.
 
 ## 1.33.3 – 2026-12-17
 

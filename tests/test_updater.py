@@ -511,3 +511,24 @@ def test_notes_fall_back_to_the_changelog(monkeypatch):
                                    {"tag_name": "v1.27.2", "body": "already has notes", "assets": []}])
     out = updater.combined_notes(rels)
     assert "faster archive" in out and "already has notes" in out and "(no notes)" not in out
+
+
+def test_the_daily_check_belongs_to_the_version_that_made_it(monkeypatch):
+    from radarforge import __version__
+    from radarforge.ui.updates import UpdatesMixin
+    monkeypatch.delenv(updater.ENV_OFF, raising=False)
+    calls = []
+
+    class Main(UpdatesMixin):
+        def __init__(self, last, by):
+            self.settings = {"update_check": True, "update_last_check": last, "update_checked_by": by}
+
+        def check_for_updates(self, manual=True):
+            calls.append(manual)
+    now = time.time()
+    Main(now - 60, __version__)._auto_update_check()
+    assert calls == []                                       # checked a minute ago: nothing to do
+    Main(now - 60, "0.0.1")._auto_update_check()             # another copy checked, for its own version
+    Main(now - updater.CHECK_EVERY_S - 1, __version__)._auto_update_check()
+    Main(now + 86400, __version__)._auto_update_check()      # a check "tomorrow": the clock was wrong
+    assert calls == [False, False, False]

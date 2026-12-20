@@ -24,8 +24,8 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; close running copies before an update
-CloseApplications=yes
+; close running copies before an update, and don't let one that hangs block it
+CloseApplications=force
 CloseApplicationsFilter=*.exe,*.dll,*.pyd
 
 [Tasks]
@@ -77,6 +77,29 @@ begin
       CloseHandle(H);
     end;
   end;
+end;
+
+// RadarForge processes from this folder with no window (leftover decoders, or a copy stuck while exiting)
+// keep its files open; an open RadarForge window is left for CloseApplications to close properly
+procedure StopLeftovers;
+var
+  Dir: String;
+  Code: Integer;
+begin
+  Dir := AddBackslash(ExpandConstant('{app}'));
+  StringChangeEx(Dir, '''', '''''', True);
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
+    'Get-Process -Name RadarForge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 -and ' +
+    '$_.Path -and $_.Path.StartsWith(''' + Dir + ''', [StringComparison]::OrdinalIgnoreCase) } | ' +
+    'Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    StopLeftovers;
 end;
 
 function RelaunchAfterUpdate: Boolean;

@@ -820,9 +820,9 @@ def _gate():
 
 def _dec_pool():
     global _DEC_POOL
+    from ..data import level2
     with _DEC_LOCK:
-        if _DEC_POOL is None:
-            from ..data import level2
+        if _DEC_POOL is None or not level2.pool_alive(_DEC_POOL):
             _DEC_POOL = level2._new_pool(decode_slots())
         return _DEC_POOL
 

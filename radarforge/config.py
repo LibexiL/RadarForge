@@ -137,6 +137,7 @@ DEFAULTS = {
     "scene_cache": True,
     "update_check": True,
     "update_last_check": 0,       # epoch s of the last automatic check
+    "update_checked_by": "",
     "update_latest": "",
     "update_skip": "",            # a release the user chose to skip
 }

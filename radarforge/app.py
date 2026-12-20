@@ -335,6 +335,8 @@ def main(argv=None):
     if settings["show_welcome"]:
         QTimer.singleShot(900, win.show_welcome)
     rc = app.exec()
+    from .data.level2 import shutdown_pool
+    shutdown_pool()                          # however RadarForge was closed, no decoder outlives it
     failed = updater.start_pending()
     if failed:
         QMessageBox.critical(None, "RadarForge update", "The update could not be started:\n\n" + "\n".join(

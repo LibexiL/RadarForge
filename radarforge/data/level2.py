@@ -597,6 +597,10 @@ _l3_pool = None
 _proc_failed = False
 _pool_lock = threading.Lock()
 _restarts = 0
+_pools: list = []                   # every decoder pool, so closing RadarForge can stop them all
+_pools_lock = threading.Lock()
+_job = None                          # Windows: a job object the decoders join, ended with RadarForge
+_job_name = ""
 
 
 class DecodeCancelled(Exception):
@@ -682,8 +686,94 @@ def _new_pool(n: int):
     import multiprocessing as mp
     import os
     from concurrent.futures import ProcessPoolExecutor
-    return ProcessPoolExecutor(max_workers=n, mp_context=mp.get_context("spawn"), initializer=_worker_init,
-                               initargs=(os.getpid(),))
+    pool = ProcessPoolExecutor(max_workers=n, mp_context=mp.get_context("spawn"), initializer=_worker_init,
+                               initargs=(os.getpid(), _decoder_job()))
+    with _pools_lock:
+        _pools.append(pool)
+    return pool
+
+
+def pool_alive(pool) -> bool:
+    with _pools_lock:
+        return any(p is pool for p in _pools)
+
+
+def _decoder_job() -> str:
+    global _job, _job_name
+    import sys
+    if sys.platform != "win32":
+        return ""
+    with _pools_lock:
+        if _job is None:
+            _job, _job_name = False, ""
+            try:
+                import ctypes
+                import os
+                k32 = _kernel32()
+                name = f"RadarForge-decoders-{os.getpid()}"
+                h = k32.CreateJobObjectW(None, name)
+                if h:
+                    info = _job_structs()()
+                    info.basic.flags = 0x2000                       # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                    if k32.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info)):
+                        _job, _job_name = h, name               # held until RadarForge ends
+                    else:
+                        k32.CloseHandle(h)
+            except Exception:
+                pass
+        return _job_name
+
+
+def _kernel32():
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    H, D = wintypes.HANDLE, wintypes.DWORD
+    for fn, res, args in (("CreateJobObjectW", H, (ctypes.c_void_p, wintypes.LPCWSTR)),
+                          ("OpenJobObjectW", H, (D, wintypes.BOOL, wintypes.LPCWSTR)),
+                          ("SetInformationJobObject", wintypes.BOOL, (H, ctypes.c_int, ctypes.c_void_p, D)),
+                          ("AssignProcessToJobObject", wintypes.BOOL, (H, H)),
+                          ("GetCurrentProcess", H, ()),
+                          ("OpenProcess", H, (D, wintypes.BOOL, D)),
+                          ("WaitForSingleObject", D, (H, D)),
+                          ("CloseHandle", wintypes.BOOL, (H,))):
+        f = getattr(k32, fn)
+        f.restype, f.argtypes = res, args
+    return k32
+
+
+def _job_structs():
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("user_time", ctypes.c_int64), ("job_user_time", ctypes.c_int64), ("flags", wintypes.DWORD),
+                    ("min_ws", ctypes.c_size_t), ("max_ws", ctypes.c_size_t), ("processes", wintypes.DWORD),
+                    ("affinity", ctypes.c_size_t), ("priority", wintypes.DWORD), ("scheduling", wintypes.DWORD)]
+
+    class Limits(ctypes.Structure):
+        _fields_ = [("basic", Basic), ("io", ctypes.c_uint64 * 6), ("process_memory", ctypes.c_size_t),
+                    ("job_memory", ctypes.c_size_t), ("peak_process_memory", ctypes.c_size_t),
+                    ("peak_job_memory", ctypes.c_size_t)]
+    return Limits
+
+
+def _join_job(name: str):
+    import ctypes
+    import os
+    if not name:
+        return
+    try:
+        k32 = _kernel32()
+        h = k32.OpenJobObjectW(0x0001, False, name)                 # JOB_OBJECT_ASSIGN_PROCESS
+        if not h:
+            if ctypes.get_last_error() == 2:                        # the job is gone: so is RadarForge
+                os._exit(0)
+            return
+        k32.AssignProcessToJobObject(h, k32.GetCurrentProcess())
+        k32.CloseHandle(h)                                          # only RadarForge keeps the job open
+    except Exception:
+        pass
 
 
 def decoder_count() -> int:
@@ -704,6 +794,8 @@ def _proc_executor(level3: bool = False):
 
 
 def _kill(pool):
+    with _pools_lock:
+        _pools[:] = [p for p in _pools if p is not pool]
     procs = list((getattr(pool, "_processes", None) or {}).values())
     for pr in procs:
         try:
@@ -739,19 +831,33 @@ def release_memory():
         pass
 
 
-def _worker_init(parent_pid: int):
-    import os
+def _worker_init(parent_pid: int, job: str = ""):
     import threading
-    import time
+    _join_job(job)
     limit_malloc_arenas()
     _lower_priority()
+    threading.Thread(target=exit_with_parent, args=(parent_pid,), name="rf-parent-watch", daemon=True).start()
 
-    def watch():
-        while True:
-            time.sleep(2.0)
-            if os.getppid() != parent_pid:
+
+def exit_with_parent(parent_pid: int):
+    import os
+    import sys
+    import time
+    if sys.platform == "win32":
+        # getppid() never changes on Windows, so wait on the parent's handle instead
+        import ctypes
+        k32 = _kernel32()
+        h = k32.OpenProcess(0x00100000, False, parent_pid)            # SYNCHRONIZE
+        if not h:
+            if ctypes.get_last_error() == 87:                         # no such process: it's gone already
                 os._exit(0)
-    threading.Thread(target=watch, daemon=True).start()
+            return
+        k32.WaitForSingleObject(h, 0xFFFFFFFF)
+        os._exit(0)
+    while True:
+        time.sleep(2.0)
+        if os.getppid() != parent_pid:
+            os._exit(0)
 
 
 def _lower_priority():
@@ -864,9 +970,11 @@ def warm_up():
 
 def shutdown_pool():
     global _proc_pool, _l3_pool
-    pools = [p for p in (_proc_pool, _l3_pool) if p is not None]
-    _proc_pool = _l3_pool = None
-    for pool in pools:
+    with _pool_lock:
+        _proc_pool = _l3_pool = None
+    with _pools_lock:
+        pools, _pools[:] = list(_pools), []
+    for pool in pools:                        # radar and model decoders alike
         procs = list((getattr(pool, "_processes", None) or {}).values())
         for pr in procs:                      # stop the workers first, even mid-decode …
             try:

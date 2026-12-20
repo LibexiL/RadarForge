@@ -462,3 +462,125 @@ def test_live_loop_downloads_first_parts_then_the_rest(dm, monkeypatch, tmp_path
     assert len(dm.frames) == len(files) and all(f.l2_path for f in dm.frames)
     for f in files:
         assert (tmp_path / f.key.split("/")[-1]).stat().st_size == f.size
+
+
+_CHILD = """
+import sys, threading, time
+from radarforge.data.level2 import exit_with_parent
+threading.Thread(target=exit_with_parent, args=(int(sys.argv[1]),), daemon=True).start()
+time.sleep(0.5)
+open(sys.argv[2], "w").close()
+time.sleep(120)
+"""
+
+_PARENT = """
+import os, subprocess, sys, time
+ready = sys.argv[1]
+subprocess.Popen([sys.executable, "-c", sys.argv[2], str(os.getpid()), ready], stdout=sys.stdout)
+for _ in range(600):
+    if os.path.exists(ready):
+        break
+    time.sleep(0.1)
+print("parent gone", flush=True)
+os._exit(0)
+"""
+
+
+def test_decoders_quit_when_radarforge_is_gone(tmp_path):
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, PYTHONPATH=root + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    proc = subprocess.Popen([sys.executable, "-c", _PARENT, str(tmp_path / "ready"), _CHILD],
+                            stdout=subprocess.PIPE, env=env, cwd=root)
+    out = []
+    reader = threading.Thread(target=lambda: out.append(proc.stdout.read()), daemon=True)
+    reader.start()
+    reader.join(90)                     # the pipe closes only when the child has exited too
+    assert not reader.is_alive(), "a decoder outlived RadarForge"
+    assert (tmp_path / "ready").exists() and b"parent gone" in out[0]
+
+
+def _gone(pid: int, timeout: float) -> bool:
+    import sys
+    if sys.platform == "win32":
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+        k32.CloseHandle.argtypes = (ctypes.c_void_p,)
+        h = k32.OpenProcess(0x00100000, False, pid)
+        if not h:
+            return True
+        try:
+            return k32.WaitForSingleObject(h, int(timeout * 1000)) == 0
+        finally:
+            k32.CloseHandle(h)
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with open(f"/proc/{pid}/status") as fh:
+                if "\nState:\tZ" in fh.read():
+                    return True
+        except FileNotFoundError:
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def _run_parent(code: str, *args) -> int:
+    import subprocess
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = dict(os.environ, PYTHONPATH=root + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    out = subprocess.run([sys.executable, "-c", code, *args], capture_output=True, env=env, cwd=root, timeout=180)
+    assert out.returncode == 0, out.stderr.decode(errors="replace")[-2000:]
+    return int(out.stdout.split()[-1])
+
+
+def test_a_decoder_ends_when_radarforge_dies_without_closing():
+    import sys
+    if not (sys.platform == "win32" or sys.platform.startswith("linux")):
+        pytest.skip("checks processes the Windows or Linux way")
+    pid = _run_parent("""
+import os
+from radarforge.data import level2
+pool = level2._new_pool(1)
+print(pool.submit(os.getpid).result(timeout=120), flush=True)
+os._exit(0)
+""")
+    assert _gone(pid, 20), "a decoder outlived RadarForge"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows job objects")
+def test_the_windows_job_ends_decoders_by_itself():
+    pid = _run_parent("""
+import os, subprocess, sys
+from radarforge.data import level2
+name = level2._decoder_job()
+assert name
+child = subprocess.Popen([sys.executable, "-c", "import sys, time; from radarforge.data.level2 import _join_job; "
+                          "_join_job(sys.argv[1]); print('in', flush=True); time.sleep(120)", name],
+                         stdout=subprocess.PIPE)
+child.stdout.readline()
+print(child.pid, flush=True)
+os._exit(0)
+""")
+    assert _gone(pid, 10), "the job object didn't end its process"
+
+
+def test_closing_stops_model_decoders_too(monkeypatch):
+    from radarforge.data import level2
+    from radarforge.features import models
+    monkeypatch.setattr(models, "decode_slots", lambda: 1)
+    monkeypatch.setattr(models, "_DEC_POOL", None)
+    radar, model = level2._new_pool(1), models._dec_pool()
+    pids = [p.submit(os.getpid).result(timeout=120) for p in (radar, model)]
+    level2.shutdown_pool()
+    assert not level2.pool_alive(radar) and not level2.pool_alive(model)
+    assert all(_gone(pid, 20) for pid in pids)
+    again = models._dec_pool()                               # a later decode gets a fresh pool
+    try:
+        assert again is not model and level2.pool_alive(again)
+    finally:
+        level2.shutdown_pool()

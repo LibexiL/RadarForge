@@ -73,7 +73,9 @@ class UpdatesMixin:
     def _auto_update_check(self):
         if not self.settings["update_check"] or os.environ.get(updater.ENV_OFF):
             return
-        if time.time() - float(self.settings["update_last_check"] or 0) < updater.CHECK_EVERY_S:
+        age = time.time() - float(self.settings["update_last_check"] or 0)
+        # another copy of RadarForge sharing these settings may have checked, but for its own version
+        if 0 <= age < updater.CHECK_EVERY_S and self.settings["update_checked_by"] == __version__:
             return
         self.check_for_updates(manual=False)
 
@@ -112,6 +114,7 @@ class UpdatesMixin:
         s = self.settings
         s["update_latest"] = "" if waiting else latest
         s["update_last_check"] = time.time() - ((updater.CHECK_EVERY_S - updater.RETRY_S) if waiting else 0)
+        s["update_checked_by"] = __version__
         s.save()
         if newer and not waiting and self._update_wanted(latest) and not self._upd_installed:
             if not self.update_btn.isVisible() and not manual:
