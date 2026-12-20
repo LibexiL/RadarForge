@@ -175,8 +175,25 @@ def test_detect_install(tmp_path):
 # ----------------------------------------------------------------------------- downloads
 class _Files(http.server.BaseHTTPRequestHandler):
     files = {}
+    redirects = {}
+
+    def do_HEAD(self):
+        if self.path in self.redirects or self.path in self.files:
+            self.send_response(302 if self.path in self.redirects else 200)
+            if self.path in self.redirects:
+                self.send_header("Location", self.redirects[self.path])
+        else:
+            self.send_response(404)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def do_GET(self):
+        if self.path in self.redirects:
+            self.send_response(302)
+            self.send_header("Location", self.redirects[self.path])
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         body = self.files.get(self.path)
         if body is None:
             self.send_response(404)
@@ -258,6 +275,45 @@ def test_fetch_releases_from_test_server(server):
     _Files.files = {"/releases": json.dumps([_full("v1.11.0"), _full("v1.10.0")]).encode()}
     rels = updater.fetch_releases()
     assert [r.version for r in rels] == ["1.11.0", "1.10.0"]
+
+
+CHANGES = ("# Changelog\n\n## 1.34.0 – 2026-12-20\n\n- new things\n\n## 1.33.3 – 2026-12-17\n\n- screenshots\n\n"
+           "## 1.33.2 – 2026-12-17\n\n- Graphite\n")
+
+
+def test_update_check_uses_the_release_page_when_the_api_is_limited(server, monkeypatch, capsys):
+    gh = "https://github.com/LibexiL/RadarForge"
+    monkeypatch.setattr(_Files, "redirects", {
+        "/releases/latest": f"{gh}/releases/tag/v1.34.0",
+        "/releases/download/v1.34.0/RadarForge-Setup-1.34.0.exe": "https://objects.example/setup"})
+    _Files.files = {"/CHANGELOG.md": CHANGES.encode()}          # no /releases: the API call fails
+    rels = updater.fetch_releases()
+    assert "HTTP 404" in capsys.readouterr().err
+    assert [r.version for r in rels] == ["1.34.0", "1.33.3", "1.33.2"]
+    new = rels[0]
+    assert new.tag == "v1.34.0" and new.notes == "- new things" and new.page == f"{gh}/releases/tag/v1.34.0"
+    assert [a.name for a in new.assets] == ["RadarForge-Setup-1.34.0.exe"]
+    assert updater.newer_than(rels, "1.33.2")[1].notes == "- screenshots"
+    p = updater.plan(Install("windows-setup", Path("C:/x")), new)
+    assert p.asset is not None and not p.waiting and updater._allowed(p.asset.url)
+    assert updater.plan(Install("appimage", Path("/x.AppImage")), new, "x86_64").waiting   # not built yet
+    src = updater.pick_asset(new, "linux-venv")
+    assert src.url == f"{server}/archive/refs/tags/v1.34.0.zip" and updater._allowed(src.url)
+
+
+def test_update_check_reports_the_api_error_when_the_release_page_fails_too(server, monkeypatch):
+    monkeypatch.setattr(_Files, "redirects", {"/releases/latest": "https://github.com/LibexiL/RadarForge/releases"})
+    _Files.files = {}
+    with pytest.raises(updater.UpdateError, match="HTTP 404"):
+        updater.fetch_releases()
+
+
+def test_source_archives_of_tags_may_be_downloaded(monkeypatch):
+    monkeypatch.delenv(updater.ENV_API, raising=False)
+    assert updater._allowed("https://github.com/LibexiL/RadarForge/archive/refs/tags/v1.34.0.zip")
+    assert not updater._allowed("https://github.com/LibexiL/RadarForge/archive/refs/heads/main.zip")
+    assert not updater._allowed("https://github.com/someone/RadarForge/archive/refs/tags/v1.34.0.zip")
+    assert updater.changelog_versions(CHANGES) == ["1.34.0", "1.33.3", "1.33.2"]
 
 
 # ----------------------------------------------------------------------------- source installs

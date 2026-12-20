@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -100,7 +101,7 @@ class UpdatesMixin:
         d = self._upd_dialog
         waiting_dialog = d is not None and d.busy == "check"      # only a dialog that asked takes the answer
         if err:
-            print("update check:", err)
+            print("update check:", err, file=sys.stderr, flush=True)
             if waiting_dialog:
                 d.check_failed(err)
             return

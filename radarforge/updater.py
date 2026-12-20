@@ -15,7 +15,8 @@ from pathlib import Path
 from . import __version__
 
 REPO = "LibexiL/RadarForge"
-RELEASES_PAGE = f"https://github.com/{REPO}/releases"
+WEB = f"https://github.com/{REPO}"
+RELEASES_PAGE = f"{WEB}/releases"
 API_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
 ENV_API = "RADARFORGE_UPDATE_API"
 ENV_OFF = "RADARFORGE_NO_UPDATE_CHECK"
@@ -97,6 +98,18 @@ def newer_than(releases: list, current: str = __version__) -> list:
 
 
 def fetch_releases(timeout: float = 15) -> list:
+    try:
+        return _fetch_api(timeout)
+    except UpdateError as exc:
+        try:
+            rels = _fetch_web(timeout)
+        except Exception:
+            raise exc from None
+        print(f"update check: {exc} Read the release page instead.", file=sys.stderr, flush=True)
+        return rels
+
+
+def _fetch_api(timeout: float) -> list:
     import requests
     url = _test_api() or API_URL
     try:
@@ -112,6 +125,45 @@ def fetch_releases(timeout: float = 15) -> list:
         return parse_releases(r.json())
     except ValueError:
         raise UpdateError("GitHub's answer could not be read.")
+
+
+def _web_base() -> str:
+    test = _test_api()
+    return test.rsplit("/", 1)[0] if test else WEB
+
+
+# github.com itself, which the API's hourly limit doesn't cover
+def _fetch_web(timeout: float) -> list:
+    import requests
+    from urllib.parse import unquote
+    web = _web_base()
+    try:
+        r = requests.get(f"{web}/releases/latest", headers=UA, timeout=timeout, allow_redirects=False)
+    except requests.RequestException as exc:
+        raise UpdateError(f"GitHub could not be reached ({type(exc).__name__}). Check the internet connection.")
+    m = re.search(r"/releases/tag/([^/?#]+)$", r.headers.get("Location", ""))
+    tag = unquote(m.group(1)) if m and r.status_code in (301, 302, 303, 307, 308) else ""
+    if parse_version(tag) is None:
+        raise UpdateError("GitHub's release page could not be read.")
+    version = tag.lstrip("vV")
+    assets = []
+    for name in (f"RadarForge-Setup-{version}.exe", f"RadarForge-{version}-x86_64.AppImage"):
+        url = f"{web}/releases/download/{tag}/{name}"
+        try:
+            h = requests.head(url, headers=UA, timeout=timeout, allow_redirects=False)
+        except requests.RequestException:
+            continue
+        if h.status_code in (200, 301, 302, 303, 307, 308):
+            assets.append(Asset(name, url))
+    text = _changelog_text(timeout)
+    out = [Release(version=version, tag=tag, title=f"RadarForge {version}", notes=changelog_section(text, version),
+                   page=f"{WEB}/releases/tag/{tag}", assets=assets, source_zip=f"{web}/archive/refs/tags/{tag}.zip")]
+    for v in changelog_versions(text):
+        if is_newer(version, v):
+            out.append(Release(version=v, tag=f"v{v}", title=f"RadarForge {v}", notes=changelog_section(text, v),
+                               page=f"{WEB}/releases/tag/v{v}"))
+    out.sort(key=lambda rel: parse_version(rel.version), reverse=True)
+    return out
 
 
 CHANGELOG_URL = "https://raw.githubusercontent.com/LibexiL/RadarForge/main/CHANGELOG.md"
@@ -132,16 +184,26 @@ def changelog_section(text: str, version: str) -> str:
     return "\n".join(out).strip()
 
 
+def changelog_versions(text: str) -> list:
+    return [m.group(1) for m in re.finditer(r"^## +[vV]?(\d+(?:\.\d+){0,3})(?![.\d])", text or "", re.M)]
+
+
+def _changelog_text(timeout: float = 10) -> str:
+    test = _test_api()
+    url = (test.rsplit("/", 1)[0] + "/CHANGELOG.md") if test else CHANGELOG_URL
+    try:
+        import requests
+        r = requests.get(url, timeout=timeout, headers=UA)
+        return r.text if r.status_code == 200 else ""
+    except Exception:
+        return ""
+
+
 def fill_notes_from_changelog(releases: list, timeout: float = 10) -> list:
     if not any(not (r.notes or "").strip() for r in releases):
         return releases
-    try:
-        import requests
-        r = requests.get(CHANGELOG_URL, timeout=timeout, headers=UA)
-        if r.status_code != 200:
-            return releases
-        text = r.text
-    except Exception:
+    text = _changelog_text(timeout)
+    if not text:
         return releases
     out = []
     for rel in releases:
@@ -306,7 +368,8 @@ def _allowed(url: str) -> bool:
         return False
     low = path.lower()
     if host == "github.com":
-        return low.startswith(f"/{REPO}/releases/download/".lower())
+        return (low.startswith(f"/{REPO}/releases/download/".lower())
+                or low.startswith(f"/{REPO}/archive/refs/tags/".lower()))
     if host == "api.github.com":
         return low.startswith(f"/repos/{REPO}/zipball/".lower())
     return False

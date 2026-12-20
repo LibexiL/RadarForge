@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.33.4 – 2026-12-20
+
+**Update checks are more reliable.**
+
+- RadarForge used to check for new versions only through GitHub's API, which allows 60 requests an hour per
+  internet connection, shared by every program on it. When that ran out, or the API answered with an error,
+  the check quietly failed. Now it falls back to GitHub's release page, which that limit doesn't cover, and
+  still finds the new version, its installer and its notes.
+- A failed update check is now written to the log file. Before, it wasn't recorded anywhere.
+
 ## 1.33.3 – 2026-12-17
 
 - Hail values the radar didn't work out for a storm now show **—** in the Storms table and the hover text,
