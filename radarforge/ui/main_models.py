@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolButton, QWidget, QH
 
 from ..features import models
 from ..features.model_layer import ModelLayer
+from ..features.feeds import fmt_time
 
 
 class ModelsMixin:
@@ -288,7 +289,7 @@ class ModelsMixin:
             self.time_label.setText(" finding the newest run… ")
         else:
             v = r + timedelta(hours=fh)
-            self.time_label.setText(f" F{fh:02d}  {v:%a %d %b %HZ}  ({v.astimezone():%-I %p} local) ")
+            self.time_label.setText(f" F{fh:02d}  {v:%a %d %b %HZ}  ({fmt_time(v.astimezone(), '%-I %p')} local) ")
         self.view.update()
         self.stateChanged.emit()
 

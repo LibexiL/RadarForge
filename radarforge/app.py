@@ -182,12 +182,15 @@ def main(argv=None):
     from . import gl_setup
     from .config import LOG_FILE, Settings, ensure_dirs
     ensure_dirs()
+    no_console = sys.stdout is None                # the windowed Windows build
     for name in ("stdout", "stderr"):
         if getattr(sys, name) is None:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
     tee = _Tee(LOG_FILE, gl_setup.FAILURE_MARKERS, append=gl_setup.ENV_ATTEMPT in os.environ)
     if getattr(tee, "real", None) is None and tee.log is not None:
         sys.stderr = tee.log
+    if no_console and tee.log is not None:
+        sys.stdout = tee.log                       # so print() reaches the log there too
     import datetime
     import faulthandler
     print(f"==== RadarForge start {datetime.datetime.now():%Y-%m-%d %H:%M:%S}  python {sys.version.split()[0]}  "

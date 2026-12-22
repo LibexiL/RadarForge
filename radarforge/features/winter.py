@@ -23,9 +23,9 @@ RAIN, SNOW, SLEET, FRZR = 0, 1, 2, 3
 TYPE_NAMES = ("rain", "snow", "sleet", "freezing rain")
 
 
-# --------------------------------------------------------------------------- HRRR surface analysis
+# --------------------------------------------------------------------------- model surface analysis
 class SurfaceGrid:
-    """HRRR precipitation type and 2 m temperature on a square around a radar."""
+    """Model precipitation type and 2 m temperature on a square around a radar."""
 
     def __init__(self, codes, t2f, valid, half_km, center, source):
         self.codes = codes
@@ -52,9 +52,13 @@ VERSION = [0]
 GRIDS_KEPT = 48
 
 
-def _hours_for(t: datetime):
+def _hours_for(t: datetime, every: int = 1):
     h = (t + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
-    return [(h - timedelta(hours=k), k) for k in (1, 2, 3, 0)]
+    if every == 1:
+        return [(h - timedelta(hours=k), k) for k in (1, 2, 3, 0)]
+    k0 = h.hour % every
+    out = [(h - timedelta(hours=k0 + every * i), k0 + every * i) for i in (0, 1, 2)]
+    return out[1:] + out[:1] if k0 == 0 else out     # a brand-new run's analysis may not be out yet
 
 
 REACH_KM = 60.0
@@ -99,6 +103,24 @@ def classify(t2_k, td2_k, flags: dict, cell_km: float):
 
 
 HRRR_START = datetime(2014, 7, 30, 18, tzinfo=timezone.utc)      # the first HRRR run in NOAA's archive
+HRRR_ALASKA_START = datetime(2018, 7, 12, 12, tzinfo=timezone.utc)  # HRRR v3 added the Alaska run
+
+
+def in_alaska(lat, lon) -> bool:
+    return lat >= 51.0 and (lon <= -129.0 or lon >= 172.0)
+
+
+def ptype_model(lat0, lon0):
+    """The model with precipitation type at this radar and its first run, or (None, None)."""
+    if in_alaska(lat0, lon0):
+        return models.HRRR_ALASKA, HRRR_ALASKA_START
+    if 20.0 <= lat0 <= 54.0 and -135.0 <= lon0 <= -60.0:
+        return models.MODELS["hrrr"], HRRR_START
+    return None, None                         # Hawaii, Puerto Rico, Guam: no HRRR there
+
+
+def unavailable_note(lat0, lon0) -> str:
+    return "unavailable" if ptype_model(lat0, lon0)[0] is not None else "not available here"
 
 
 def _unreachable(exc) -> bool:
@@ -189,13 +211,13 @@ def surface_grid(lat0, lon0, t: datetime | None, wait=True):
 
 
 def _fetch_surface_grid(lat0, lon0, t, key, hour):
-    m = models.MODELS["hrrr"]
+    m, start = ptype_model(lat0, lon0)
     last = None
-    if hour < HRRR_START:
+    if m is None or hour < start:
         with _LOCK:
             _FAILED[key] = time.time()
         return None
-    for run, fh in _hours_for(t):
+    for run, fh in _hours_for(t, m.cycle_every):
         try:
             rows = models.get_idx(m, run, fh)
         except Exception as exc:
@@ -224,6 +246,9 @@ def _fetch_surface_grid(lat0, lon0, t, key, hour):
         r = np.rint(rc[0]).astype(np.int64)
         c = np.rint(rc[1]).astype(np.int64)
         ok = (r >= 0) & (r < g0.nj) & (c >= 0) & (c < g0.ni)
+        if not ok[ok.shape[0] // 2, ok.shape[1] // 2]:
+            last = RuntimeError(f"{m.name} doesn't cover {lat0:.2f}, {lon0:.2f}")
+            break
 
         def samp(name):
             if name not in grids:
@@ -235,7 +260,7 @@ def _fetch_surface_grid(lat0, lon0, t, key, hour):
         flags = {k: samp(k) for k in ("crain", "csnow", "cicep", "cfrzr")}
         codes = classify(t2, samp("td2"), flags, 2 * PTYPE_HALF_KM / PTYPE_N)
         t2f = ((t2 - 273.15) * 1.8 + 32.0).astype(np.float32)
-        label = f"HRRR {run:%HZ}" + (" analysis" if fh == 0 else f" +{fh} h")
+        label = f"{m.name} {run:%HZ}" + (" analysis" if fh == 0 else f" +{fh} h")
         g = SurfaceGrid(codes, t2f, run + timedelta(hours=fh), PTYPE_HALF_KM, (lat0, lon0), label)
         with _LOCK:
             _GRIDS[key] = g
@@ -295,7 +320,14 @@ class FreezingLines:
 
 def freezing_lines(g: SurfaceGrid) -> FreezingLines:
     from skimage import measure
-    v = np.nan_to_num(g.t2f, nan=60.0)
+    v = np.asarray(g.t2f, np.float64)
+    gap = ~np.isfinite(v)
+    if gap.all():
+        return FreezingLines([(tol, 0.0, []) for tol in LINE_LODS_KM], [])
+    if gap.any():                          # beyond the model's edge: the nearest temperature, so no line is drawn there
+        from scipy import ndimage
+        _d, (ri, ci) = ndimage.distance_transform_edt(gap, return_indices=True)
+        v = v[ri, ci]
     n = v.shape[0]
     cell = 2 * g.half_km / n
     raw = []
@@ -384,7 +416,10 @@ class FreezingLineOverlay(BackgroundLayer):
         def work():
             g2 = surface_grid(lat0, lon0, t)
             if g2 is None:
-                raise RuntimeError("no HRRR temperatures for this hour yet")
+                m, _start = ptype_model(*canonical(lat0, lon0))
+                raise RuntimeError(f"no {m.name} temperatures for this hour yet" if m is not None else
+                                   "there's no model with temperatures for this radar (the HRRR covers the lower "
+                                   "48 and Alaska)")
             if getattr(g2, "_frz_lines", None) is None:
                 g2._frz_lines = freezing_lines(g2)
             if grid_key(self.view.lat0, self.view.lon0, self.time_fn()) == want:
@@ -489,6 +524,7 @@ class SnowfallOverlay(BackgroundLayer):
         self.view = view
         self.time_fn = time_fn
         self.raster = None
+        self.note = None
         self._loaded = None
 
     def enabled(self):
@@ -504,7 +540,7 @@ class SnowfallOverlay(BackgroundLayer):
         t = (self.time_fn() or datetime.now(timezone.utc)).astimezone(timezone.utc)
         hours = self.hours()
         lat0, lon0 = self.view.lat0, self.view.lon0
-        want = (hours, round(lat0, 3), round(lon0, 3), t.strftime("%Y%m%d%H") if self.time_fn() else "live")
+        want = (hours, round(lat0, 3), round(lon0, 3), t.strftime("%Y%m%d%H"))       # live: looks again hourly
         if want == self._loaded:
             return []
 
@@ -527,6 +563,11 @@ class SnowfallOverlay(BackgroundLayer):
             half, n = 700.0, 700
             lat, lon = georaster.aeqd_grid(lat0, lon0, half, n)
             v = g.sample(lat, lon, bilinear=True)
+            if not np.isfinite(v[n // 2, n // 2]):
+                self.raster, self.note = None, "Snowfall: NOHRSC's analysis covers the lower 48 only"
+                self._loaded = want
+                return
+            self.note = None
             if np.nanmax(np.nan_to_num(v, nan=0.0), initial=0.0) < 5.0:        # metres -> inches
                 v = v * 39.3701
             else:
@@ -550,8 +591,10 @@ class SnowfallOverlay(BackgroundLayer):
 
     def caption(self):
         r = self.raster
-        if not self.enabled() or r is None:
+        if not self.enabled():
             return None
+        if r is None:
+            return self.note
         return f"Snowfall, {r.label} to {r.time:%d %b %HZ} (NOHRSC)"
 
     def hover(self, x, y, tol):

@@ -213,7 +213,7 @@ class PresetsMixin:
                 self.set_panel_product(0, "PTYPE")
                 if getattr(self, "view_mode", "radar") == "radar":
                     self._status_msg("Panel 1: precipitation type – green rain, blue snow, orange sleet, pink "
-                                     "freezing rain (HRRR analysis for each scan's hour)")
+                                     "freezing rain (from the HRRR model for each scan's hour)")
         elif panels[0] == "PTYPE":
             self.set_panel_product(0, self.settings["ptype_prev"] or "REF")
         self._layer_switched()

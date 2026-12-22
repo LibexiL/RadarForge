@@ -31,7 +31,7 @@ def carry_geometry(old, new):
         if o is None or o is a or a.xy is not None or len(o.rings) != len(a.rings):
             continue
         if all(r1 is r2 or (r1.shape == r2.shape and np.array_equal(r1, r2)) for r1, r2 in zip(o.rings, a.rings)):
-            a.xy, a._proj, a._path = o.xy, o._proj, o._path
+            a.xy, a._proj, a._path, a._hit = o.xy, o._proj, o._path, o._hit
 
 
 def qpath(polylines, close=False, winding=True):
@@ -109,17 +109,95 @@ def outline_runs(rings):
     return runs
 
 
+SLIVER_KM = 0.2          # gaps between neighbouring counties in the map data are thinner than this
+
+
 def merged_outline(rings):
     try:
         path = qpath([snap(r, 0.1) for r in rings], close=True).simplified()
         out = []
         for poly in path.toSubpathPolygons():
             n = poly.size()
-            if n >= 2:
-                out.append(np.array([(poly.at(i).x(), poly.at(i).y()) for i in range(n)], np.float64))
+            if n < 2:
+                continue
+            p = np.array([(poly.at(i).x(), poly.at(i).y()) for i in range(n)], np.float64)
+            area = 0.5 * abs(np.dot(p[:, 0], np.roll(p[:, 1], -1)) - np.dot(p[:, 1], np.roll(p[:, 0], -1)))
+            perimeter = np.hypot(*np.diff(np.vstack([p, p[:1]]), axis=0).T).sum()
+            if 2.0 * area / max(perimeter, 1e-9) >= SLIVER_KM:      # mean width: drops the slivers between counties
+                out.append(p)
         return out
     except Exception:
         return outline_runs(rings)
+
+
+def clip_polygon(poly, box):
+    """Sutherland–Hodgman: the part of a closed ring inside an axis-aligned box (for fills)."""
+    P = np.asarray(poly, np.float64)
+    x0, y0, x1, y1 = box
+    for axis, val, ge in ((0, x0, True), (0, x1, False), (1, y0, True), (1, y1, False)):
+        if len(P) < 3:
+            return P[:0]
+        c = P[:, axis]
+        ins = c >= val if ge else c <= val
+        if ins.all():
+            continue
+        if not ins.any():
+            return P[:0]
+        b = np.roll(P, -1, axis=0)
+        inb = np.roll(ins, -1)
+        d = b[:, axis] - c
+        t = np.where(d != 0, (val - c) / np.where(d != 0, d, 1.0), 0.0)
+        out = np.empty((len(P), 2, 2))
+        out[:, 0] = P + (b - P) * t[:, None]          # where the edge crosses the line
+        out[:, 1] = b
+        P = out[np.stack([ins != inb, inb], 1)]
+    return P
+
+
+def clip_runs(runs, box):
+    """The pieces of polylines that cross a box (for outlines)."""
+    x0, y0, x1, y1 = box
+    out = []
+    for r in runs:
+        if len(r) < 2:
+            continue
+        rx, ry = r[:, 0], r[:, 1]
+        lo_x, hi_x, lo_y, hi_y = rx.min(), rx.max(), ry.min(), ry.max()
+        if hi_x < x0 or lo_x > x1 or hi_y < y0 or lo_y > y1:
+            continue
+        if lo_x >= x0 and hi_x <= x1 and lo_y >= y0 and hi_y <= y1:
+            out.append(r)
+            continue
+        ax, bx, ay, by = rx[:-1], rx[1:], ry[:-1], ry[1:]
+        keep = ~((np.maximum(ax, bx) < x0) | (np.minimum(ax, bx) > x1) |
+                 (np.maximum(ay, by) < y0) | (np.minimum(ay, by) > y1))
+        idx = np.flatnonzero(keep)
+        if not len(idx):
+            continue
+        for g in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1):
+            out.append(r[g[0]:g[-1] + 2])
+    return out
+
+
+def ring_boxes(rings):
+    if not rings:
+        return np.zeros((0, 4))
+    return np.array([(r[:, 0].min(), r[:, 1].min(), r[:, 0].max(), r[:, 1].max()) for r in rings], np.float64)
+
+
+def points_in_ring(px, py, poly):
+    """Even-odd test of many points against one ring, vectorised."""
+    px = np.asarray(px, np.float64)
+    py = np.asarray(py, np.float64)
+    xs, ys = poly[:, 0], poly[:, 1]
+    xj, yj = np.roll(xs, 1), np.roll(ys, 1)
+    inside = np.zeros(px.shape, bool)
+    for k in range(0, len(xs), 4096):                 # bounded memory for long rings
+        xi, yi, xk, yk = xs[k:k + 4096], ys[k:k + 4096], xj[k:k + 4096], yj[k:k + 4096]
+        crosses = (yi[None, :] > py[:, None]) != (yk[None, :] > py[:, None])
+        xint = (xk - xi)[None, :] * (py[:, None] - yi[None, :]) / ((yk - yi)[None, :] + 1e-12) + xi[None, :]
+        inside ^= (np.count_nonzero(crosses & (px[:, None] < xint), axis=1) % 2).astype(bool)
+    return inside
 
 
 def near_edge(x, y, poly, tol) -> bool:
@@ -140,10 +218,4 @@ def _inside(x, y, poly):
     xs, ys = poly[:, 0], poly[:, 1]
     if x < xs.min() or x > xs.max() or y < ys.min() or y > ys.max():
         return False
-    j = len(xs) - 1
-    c = False
-    for i in range(len(xs)):
-        if ((ys[i] > y) != (ys[j] > y)) and (x < (xs[j] - xs[i]) * (y - ys[i]) / (ys[j] - ys[i] + 1e-12) + xs[i]):
-            c = not c
-        j = i
-    return c
+    return bool(points_in_ring(np.array([x]), np.array([y]), poly)[0])

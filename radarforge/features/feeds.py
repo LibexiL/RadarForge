@@ -525,6 +525,12 @@ def compass(deg: float) -> str:
     return dirs[int(((deg % 360) / 22.5) + 0.5) % 16]
 
 
+def fmt_time(t: datetime, spec: str) -> str:
+    """strftime that also takes %-I (the hour without a leading zero) on Windows, where strftime can't."""
+    spec = spec.replace("%-I", str(t.hour % 12 or 12)).replace("%-d", str(t.day)).replace("%-H", str(t.hour))
+    return t.strftime(spec)
+
+
 def local_hm(t: datetime) -> str:
     """'4:52 PM' in the computer's time zone."""
     lt = t.astimezone()

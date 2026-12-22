@@ -15,13 +15,13 @@ from ..products.geometry import aeqd_forward
 from ..render.fonts import ui_font
 from ..render.picture_cache import PictureCache
 from . import feeds
-from .warning_shapes import (_inside, carry_geometry, draw_line, merged_outline, near_edge,
-                             outline_runs, qpath, snap)
+from .warning_shapes import (_inside, carry_geometry, clip_polygon, clip_runs, draw_line, merged_outline,
+                             near_edge, outline_runs, points_in_ring, qpath, ring_boxes, snap)
 from .warning_styles import (AREA_EVENTS, BASE_CODE, CLASSIC_PRESET, default_line, EVENT_GROUP, FILTERS,
                              hex_rgb, LINE_KINDS, line_style, NWS_COLORS, nws_line, NWS_PRESET,
                              STORM_WATCHES, STYLES, VARIANT, variant_of, VARIANTS, warning_color)
 from .warnings_feed import (Alert, alert_title, event_key, fetch_alert_history, fetch_archive_alerts,
-                            fetch_iem_active, fetch_live_alerts, fetch_lsr, fetch_sn_reports,
+                            fetch_iem_active, fetch_live_alerts, fetch_live_json, fetch_lsr, fetch_sn_reports,
                             fetch_warning_text, FilterRejected, iem_active, live_facts, merge_alerts,
                             parse_iem_sbw, parse_live_alerts, storm_motion, time_left, URGENT_EVENTS,
                             URGENT_SET, warning_text)
@@ -43,7 +43,8 @@ def report_on(settings, r) -> bool:
 
 
 class WarningsOverlay(QObject):
-    changed = Signal()
+    changed = Signal()                # the alerts or reports changed
+    redraw = Signal()                 # only the map needs painting again (a flash frame, a settled picture)
     status = Signal(str)
     _flashStart = Signal()
 
@@ -81,10 +82,18 @@ class WarningsOverlay(QObject):
         self.latest_time = None           # the newest scan of the loop
         self.center = (35.0, -97.0)
         self._span = None                 # (start, end) the loop covers
-        self._area_pic = PictureCache(self.changed.emit)      # the county-based alerts, drawn once
+        self._area_pic = PictureCache(self.redraw.emit)       # the county-based alerts, drawn once
+        self._flash_pic = PictureCache(self.redraw.emit)      # ... and the glow of new ones, faded in and out
+        self._poly_pic = PictureCache(self.redraw.emit)       # the storm-based warnings that aren't flashing
+        self._sig = None
+        self._hit_memo = (None, [])
+        from ..config import CACHE_DIR
+        from .zones import ZoneShapes
+        self._zones = ZoneShapes(CACHE_DIR / "zones", on_loaded=self._zones_loaded)
+        self._full_js = self._fast_js = None
         self._report_fail = None
         self._hist_fail = None
-        self._rep_pic = PictureCache(self.changed.emit)       # the storm reports, drawn once
+        self._rep_pic = PictureCache(self.redraw.emit)        # the storm reports, drawn once
         self._hist_span = None
         self._hist_at = 0.0
         self._hist_busy = False
@@ -108,6 +117,7 @@ class WarningsOverlay(QObject):
             self._last_fetch = 0.0
             self._seeded = False
             self._fast, self._iem = None, []
+            self._fast_js = None
         self.mode = "live"
         self.refresh(force=True)
         self._fast_poll()
@@ -117,16 +127,33 @@ class WarningsOverlay(QObject):
         ov = self.settings["overlays"]
         return self.mode == "live" and (ov.get("warnings", True) or ov.get("watches", True))
 
-    def _combine(self):
+    def _combine(self) -> bool:
         with self._merge_lock:
             alerts = merge_alerts(self._full, self._fast, self._iem if self.settings["warnings_iem"] else [],
                                   fast_newer=self._fast_at >= self._full_at)
+            sig = tuple((a.uid, a.variant, a.expires, a.hover, sum(len(r) for r in a.rings)) for a in alerts)
             first = not self._seeded
+            if not first and sig == self._sig:
+                return False                  # the same alerts again: nothing to redo
+            self._sig = sig
             self._note_new(alerts, first)
             self._seeded = True
             carry_geometry(self.alerts, alerts)
             self.alerts = alerts
             self._ver += 1
+            return True
+
+    def _zones_loaded(self):
+        """New zone outlines arrived: redo the alerts that were waiting for them."""
+        if self.mode != "live":
+            return
+        polys = self.county_polys_fn()
+        if self._full_js is not None:
+            self._full = parse_live_alerts(self._full_js, polys, self._zones.rings_for)
+        if self._fast_js is not None:
+            self._fast = parse_live_alerts(self._fast_js, polys, self._zones.rings_for)
+        if self._combine():
+            self.changed.emit()
 
     def _fast_poll(self):
         if self._fast_busy or not self._fast_ok or not self._want_live_warnings() or not self._full_at:
@@ -136,11 +163,14 @@ class WarningsOverlay(QObject):
         def work():
             try:
                 t = time.time()
-                fast = fetch_live_alerts(self.county_polys_fn(), URGENT_EVENTS, self._sess["fast"])
+                js = fetch_live_json(URGENT_EVENTS, self._sess["fast"])
                 if self.mode == "live":
-                    self._fast, self._fast_at = fast, t
-                    self._combine()
-                    self.changed.emit()
+                    if js is not self._fast_js or self._fast is None:
+                        self._fast = parse_live_alerts(js, self.county_polys_fn(), self._zones.rings_for)
+                        self._fast_js = js
+                    self._fast_at = t
+                    if self._combine():
+                        self.changed.emit()
             except FilterRejected:
                 self._fast_ok = False
             except Exception:
@@ -160,8 +190,8 @@ class WarningsOverlay(QObject):
                 iem = fetch_iem_active(self._sess["iem"])
                 if self.mode == "live":
                     self._iem = iem
-                    self._combine()
-                    self.changed.emit()
+                    if self._combine():
+                        self.changed.emit()
             except Exception:
                 pass
             finally:
@@ -291,7 +321,7 @@ class WarningsOverlay(QObject):
         self._flash = {k: v for k, v in self._flash.items() if v[1] > now}
         if not self._flash:
             self._flash_timer.stop()
-        self.changed.emit()                                     # (redraws the map)
+        self.redraw.emit()
 
     def flashing(self, a):
         f = self._flash.get(event_key(a.key)) if self._flash else None
@@ -314,18 +344,24 @@ class WarningsOverlay(QObject):
         mode, t = self.mode, self.archive_time
 
         def work():
+            dirty = False
             try:
                 if want_w and mode == "live":
                     t_start = time.time()
-                    full = fetch_live_alerts(self.county_polys_fn(), session=self._sess["full"])
-                    self._full, self._full_at = full, t_start
-                    self._combine()
+                    js = fetch_live_json(session=self._sess["full"])
+                    if js is not self._full_js:                 # unchanged since last time: nothing to parse
+                        self._full = parse_live_alerts(js, self.county_polys_fn(), self._zones.rings_for)
+                        self._full_js = js
+                    self._full_at = t_start
+                    dirty = self._combine()
                     self._last_fetch = time.time()
                     if self._fast is None:
                         self._fast_poll_soon = True
                 elif want_w and self.alerts:
                     self.alerts = []
+                    self._sig = None
                     self._ver += 1
+                    dirty = True
                 if want_r:
                     hours = int(self.settings["report_hours"] or 3)
                     if mode == "live":
@@ -350,6 +386,7 @@ class WarningsOverlay(QObject):
                                 print("Spotter Network reports:", exc)
                         self.reports = reps
                         self._report_key = key
+                        dirty = True
                 n = len(self.alerts) if mode == "live" else len(self.shown_alerts())
                 self.status.emit(f"Warnings: {n} {'active' if mode == 'live' else 'at this time'}" +
                                  (f", {len(self.reports)} reports" if want_r else ""))
@@ -357,7 +394,8 @@ class WarningsOverlay(QObject):
                 self.status.emit(f"Warnings unavailable – {friendly_error(exc)} (retrying)")
             finally:
                 self._busy = False
-                self.changed.emit()
+                if dirty or not self._seeded:
+                    self.changed.emit()
                 if getattr(self, "_fast_poll_soon", False):
                     self._fast_poll_soon = False
                     self._fast_poll()
@@ -396,18 +434,37 @@ class WarningsOverlay(QObject):
 
     def paint(self, painter, vt, panel, view):
         ov = self.settings["overlays"]
-        x0, y0, x1, y1 = vt.world_bounds(pad=10)
         sel = self.selected_uid
         sel_key = sel.split("@")[0] if sel and "@" in sel else None
         shown = [a for a in self.shown_alerts() if self.visible(a)]
-        areas = [a for a in shown if a.event in AREA_EVENTS]
+        areas = [a for a in shown if a.event in AREA_EVENTS or a.event in STORM_WATCHES]
         if areas:
             self._paint_area_layer(painter, vt, view, areas, sel, sel_key)
-        for a in shown:
-            if a.event in AREA_EVENTS:
-                continue
-            is_watch = a.event.endswith("Watch")
-            pulse = self.flashing(a)
+        polys = [a for a in shown if not (a.event in AREA_EVENTS or a.event in STORM_WATCHES)]
+        if polys:
+            live = {id(a) for a in polys if self.flashing(a) is not None} if self._flash else set()
+            steady = [a for a in polys if id(a) not in live]
+            if steady:
+                key = (view.lat0, view.lon0, self._style_sig(),
+                       tuple((a.uid, a.variant, len(a.rings), sum(len(r) for r in a.rings)) for a in steady))
+                self._poly_pic.paint(painter, vt, key, lambda p, big: self._paint_polys(p, big, view, steady))
+            self._paint_polys(painter, vt, view, [a for a in polys if id(a) in live], live=True)
+            chosen = [a for a in polys if a.uid == sel or (sel_key is not None and a.key == sel_key)]
+            if chosen:
+                self._paint_polys(painter, vt, view, chosen, selected=True)
+        if ov.get("reports", False):
+            reps = self.visible_reports()
+            if reps:
+                now = datetime.now(timezone.utc)
+                live_min = int(now.timestamp() // 60) if self.mode == "live" else None
+                key = (hash(tuple(id(r) for r in reps)), len(reps), self.mode, live_min,
+                       int(self.settings["report_hours"] or 3), view.lat0, view.lon0)
+                self._rep_pic.paint(painter, vt, key, lambda p, big: self._draw_reports(p, big, view, reps, now))
+
+    def _paint_polys(self, painter, vt, view, alerts, live=False, selected=False):
+        x0, y0, x1, y1 = vt.world_bounds(pad=10)
+        for a in alerts:
+            pulse = self.flashing(a) if live else None
             _rgb, _w, fill, _pri = a.style
             rgb, width, kind = line_style(self.settings, a.variant)
             for xy in self._xy(a, view.lat0, view.lon0):
@@ -415,6 +472,11 @@ class WarningsOverlay(QObject):
                     continue
                 sx, sy = vt.to_screen(xy[:, 0], xy[:, 1])
                 poly = QPolygonF([QPointF(a_, b_) for a_, b_ in zip(sx.tolist(), sy.tolist())])
+                if selected:
+                    painter.setBrush(Qt.NoBrush)
+                    painter.setPen(QPen(QColor(255, 255, 255), width + 1.5, Qt.DashLine))
+                    painter.drawPolygon(poly)
+                    continue
                 if fill:
                     painter.setPen(Qt.NoPen)
                     painter.setBrush(QColor(*rgb, fill))
@@ -431,18 +493,7 @@ class WarningsOverlay(QObject):
                     painter.setPen(QPen(QColor(255, 255, 255, int(200 * pulse)), width + 1.5, Qt.SolidLine,
                                         Qt.RoundCap, Qt.RoundJoin))
                     painter.drawPolygon(poly)
-                draw_line(painter, poly, rgb, width, kind, halo=not is_watch)
-                if a.uid == sel or (sel_key is not None and a.key == sel_key):
-                    painter.setPen(QPen(QColor(255, 255, 255), width + 1.5, Qt.DashLine))
-                    painter.drawPolygon(poly)
-        if ov.get("reports", False):
-            reps = self.visible_reports()
-            if reps:
-                now = datetime.now(timezone.utc)
-                live_min = int(now.timestamp() // 60) if self.mode == "live" else None
-                key = (hash(tuple(id(r) for r in reps)), len(reps), self.mode, live_min,
-                       int(self.settings["report_hours"] or 3), view.lat0, view.lon0)
-                self._rep_pic.paint(painter, vt, key, lambda p, big: self._draw_reports(p, big, view, reps, now))
+                draw_line(painter, poly, rgb, width, kind, halo=not a.event.endswith("Watch"))
 
     def _draw_reports(self, painter, vt, view, reps, now):
         x0, y0, x1, y1 = vt.world_bounds(pad=10)
@@ -486,36 +537,53 @@ class WarningsOverlay(QObject):
         geo = g["levels"].get(lvl)
         if geo is None:
             tol = 2.0 ** lvl
-            fill = qpath([snap(xy, tol * 2) for xy in xys], close=True)
-            line = qpath([snap(r, tol) for r in g["runs"]])
-            geo = (fill, line)
+            geo = {"fills": [snap(xy, tol * 2) for xy in xys], "lines": [snap(r, tol) for r in g["runs"]],
+                   "paths": None}
             if len(g["levels"]) > 6:
                 g["levels"].clear()
             g["levels"][lvl] = geo
         return g["bbox"], geo
 
-    def _paint_area(self, painter, vt, view, a, selected, pulse=None):
+    def _area_paths(self, geo, bbox, box):
+        """Paths for an alert, cut down to the box when it reaches outside it."""
+        if bbox[0] >= box[0] and bbox[2] <= box[2] and bbox[1] >= box[1] and bbox[3] <= box[3]:
+            if geo["paths"] is None:
+                geo["paths"] = (qpath(geo["fills"], close=True), qpath(geo["lines"]))
+            return geo["paths"]
+        fills = [c for c in (clip_polygon(f, box) for f in geo["fills"]) if len(c) >= 3]
+        return qpath(fills, close=True), qpath(clip_runs(geo["lines"], box))
+
+    def _paint_area(self, painter, vt, view, a, selected, glow_only=False):
         from PySide6.QtGui import QPainter as _QP
         from PySide6.QtGui import QTransform
-        bbox, (fill_path, line_path) = self._area_geometry(view, a, vt.scale)
+        bbox, geo = self._area_geometry(view, a, vt.scale)
         if bbox is None:
             return
-        x0, y0, x1, y1 = vt.world_bounds(pad=10)
-        if bbox[2] < x0 or bbox[0] > x1 or bbox[3] < y0 or bbox[1] > y1:
+        box = vt.world_bounds(pad=16.0 / vt.scale)
+        if bbox[2] < box[0] or bbox[0] > box[2] or bbox[3] < box[1] or bbox[1] > box[3]:
             return
+        fill_path, line_path = self._area_paths(geo, bbox, box)
         rgb, width, _kind = line_style(self.settings, a.variant)
         _rgb, _w, fill, _pri = a.style
+        if glow_only:
+            fill = self.FLASH_FILL
         painter.save()
         painter.setTransform(QTransform(vt.scale, 0, 0, -vt.scale, vt.ox - vt.cx * vt.scale, vt.oy + vt.cy * vt.scale),
                              True)
         painter.setRenderHint(_QP.Antialiasing, False)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(*rgb, int(min(255, fill + (60 * pulse if pulse is not None else 0)))))
+        painter.setBrush(QColor(*rgb, int(min(255, fill))))
         painter.drawPath(fill_path)
         painter.setBrush(Qt.NoBrush)
-        for w, col, aa in ((width + 2.0, QColor(0, 0, 0, 150), False), (width, QColor(*rgb), True)):
+        if glow_only:
+            painter.restore()
+            return
+        storm_watch = a.event in STORM_WATCHES                 # tornado and severe watches: a plain outline
+        for w, col, aa in (() if storm_watch else ((width + 2.0, QColor(0, 0, 0, 150), False),)) + \
+                ((width, QColor(*rgb), True),):
             painter.setRenderHint(_QP.Antialiasing, aa)
-            pen = QPen(col, w, Qt.DashLine if a.event.endswith("Watch") else Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            dash = a.event.endswith("Watch") and not storm_watch
+            pen = QPen(col, w, Qt.DashLine if dash else Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
             pen.setCosmetic(True)
             painter.setPen(pen)
             painter.drawPath(line_path)
@@ -526,21 +594,29 @@ class WarningsOverlay(QObject):
             painter.drawPath(line_path)
         painter.restore()
 
-    def _paint_area_layer(self, painter, vt, view, areas, sel, sel_key):
-        flashing = [a for a in areas if self.flashing(a) is not None]
-        steady = [a for a in areas if a not in flashing]
-        if steady:
-            key = (view.lat0, view.lon0,
-                   tuple((a.uid, a.variant, len(a.rings), sum(len(x) for x in a.rings)) for a in steady), sel,
-                   sel_key, self._style_sig())
+    FLASH_FILL = 70                    # the extra fill a new alert pulses with
 
-            def draw(p, big):
-                for a in steady:
-                    self._paint_area(p, big, view, a, a.uid == sel or (sel_key is not None and a.key == sel_key))
-            self._area_pic.paint(painter, vt, key, draw)
-        for a in flashing:
-            self._paint_area(painter, vt, view, a, a.uid == sel or (sel_key is not None and a.key == sel_key),
-                             self.flashing(a))
+    def _paint_area_layer(self, painter, vt, view, areas, sel, sel_key):
+        base = (view.lat0, view.lon0, self._style_sig())
+        key = base + (tuple((a.uid, a.variant, len(a.rings), sum(len(x) for x in a.rings)) for a in areas), sel,
+                      sel_key)
+
+        def draw(p, big):
+            for a in areas:
+                self._paint_area(p, big, view, a, a.uid == sel or (sel_key is not None and a.key == sel_key))
+        self._area_pic.paint(painter, vt, key, draw)
+        flashing = [a for a in areas if self.flashing(a) is not None] if self._flash else []
+        if flashing:
+            # drawn once, then faded in and out: a flash frame is a single image
+            pulse = 0.5 + 0.5 * math.cos(time.time() * 2 * math.pi * 1.4)
+
+            def glow(p, big):
+                for a in flashing:
+                    self._paint_area(p, big, view, a, False, glow_only=True)
+            painter.save()
+            painter.setOpacity(pulse)
+            self._flash_pic.paint(painter, vt, base + (tuple(a.uid for a in flashing),), glow)
+            painter.restore()
 
     def _style_sig(self):
         s = self.settings
@@ -578,15 +654,38 @@ class WarningsOverlay(QObject):
                 return r
         return None
 
+    @staticmethod
+    def _hit_boxes(a):
+        h = a._hit
+        if h is None or h[0] is not a.xy:
+            boxes = ring_boxes(a.xy)
+            bb = (boxes[:, 0].min(), boxes[:, 1].min(), boxes[:, 2].max(), boxes[:, 3].max()) if len(boxes) \
+                else (np.inf, np.inf, -np.inf, -np.inf)
+            h = a._hit = (a.xy, boxes, bb)
+        return h[1], h[2]
+
     def alerts_at(self, x, y, tol, inside=True):
+        shown = self.shown_alerts()
+        ov = self.settings["overlays"]
+        memo_key = (x, y, tol, inside, self._ver, id(shown), shown[0]._proj if shown else None,
+                    ov.get("warnings", True), ov.get("watches", True),
+                    tuple(sorted((self.settings["warning_types"] or {}).items())))
+        if self._hit_memo[0] == memo_key:                 # the cursor check and the hover ask the same
+            return list(self._hit_memo[1])
         hits = []
-        for a in self.shown_alerts():
+        for a in shown:
             if a.xy is None or not self.visible(a):
                 continue
-            if any(near_edge(x, y, xy, tol) or (inside and _inside(x, y, xy)) for xy in a.xy):
+            boxes, bb = self._hit_boxes(a)
+            if x < bb[0] - tol or x > bb[2] + tol or y < bb[1] - tol or y > bb[3] + tol:
+                continue
+            near = np.flatnonzero((boxes[:, 0] - tol <= x) & (boxes[:, 2] + tol >= x) &
+                                  (boxes[:, 1] - tol <= y) & (boxes[:, 3] + tol >= y))
+            if any(near_edge(x, y, a.xy[i], tol) or (inside and _inside(x, y, a.xy[i])) for i in near):
                 hits.append(a)
         hits.sort(key=lambda a: -a.style[3])
-        return hits
+        self._hit_memo = (memo_key, hits)
+        return list(hits)
 
     def now(self):
         if self.mode == "live" or self.frame_time is None:
@@ -597,7 +696,17 @@ class WarningsOverlay(QObject):
         """The storm reports on the map that are inside an alert."""
         if not self.settings["overlays"].get("reports", False) or a.xy is None:
             return []
-        return [r for r in self.visible_reports() if "xy" in r and any(_inside(*r["xy"], xy) for xy in a.xy)]
+        reps = [r for r in self.visible_reports() if "xy" in r]
+        if not reps:
+            return []
+        pts = np.array([r["xy"] for r in reps], np.float64)
+        inside = np.zeros(len(reps), bool)
+        boxes, _bb = self._hit_boxes(a)
+        for xy, (bx0, by0, bx1, by1) in zip(a.xy, boxes):
+            m = ~inside & (pts[:, 0] >= bx0) & (pts[:, 0] <= bx1) & (pts[:, 1] >= by0) & (pts[:, 1] <= by1)
+            if m.any():
+                inside[m] |= points_in_ring(pts[m, 0], pts[m, 1], xy)
+        return [r for r, k in zip(reps, inside) if k]
 
     @staticmethod
     def reports_text(reps) -> str:

@@ -25,13 +25,22 @@ NWS_COLORS = {
     "Extreme Cold Watch": "#5f9ea0",
     "Cold Weather Advisory": "#afeeee",
     "Freeze Warning": "#483d8b",
+    "Freeze Watch": "#00ffff",
     "Frost Advisory": "#6495ed",
+    "Freezing Fog Advisory": "#008080",
+    "Freezing Spray Advisory": "#00bfff",
+    "Heavy Freezing Spray Warning": "#00bfff",
+    "Avalanche Warning": "#1e90ff",
+    "Avalanche Watch": "#f4a460",
+    "Avalanche Advisory": "#cd853f",
     "Hurricane Warning": "#dc143c",
     "Hurricane Watch": "#ff00ff",
     "Tropical Storm Warning": "#b22222",
     "Tropical Storm Watch": "#f08080",
     "Storm Surge Warning": "#b524f7",
     "Storm Surge Watch": "#db7ff7",
+    "Typhoon Warning": "#dc143c",
+    "Typhoon Watch": "#ff00ff",
 }
 
 
@@ -62,23 +71,32 @@ VARIANTS = [
     ("TOA", "Tornado Watch", "Tornado Watch", ("#ffff00", 1.5, "solid"), 1),
     ("SVA", "Severe Thunderstorm Watch", "Severe Thunderstorm Watch", ("#db7093", 1.5, "solid"), 1),
     ("HUW", "Hurricane Warning", "Hurricane Warning", ("#dc143c", 2.0, "solid"), 4.6),
+    ("TYW", "Typhoon Warning", "Typhoon Warning", ("#dc143c", 2.0, "solid"), 4.6),
     ("SSW", "Storm Surge Warning", "Storm Surge Warning", ("#b524f7", 2.0, "solid"), 4.5),
     ("TRW", "Tropical Storm Warning", "Tropical Storm Warning", ("#b22222", 1.8, "solid"), 4.4),
     ("HUA", "Hurricane Watch", "Hurricane Watch", ("#ff00ff", 1.5, "solid"), 4.3),
+    ("TYA", "Typhoon Watch", "Typhoon Watch", ("#ff00ff", 1.5, "solid"), 4.3),
     ("SSA", "Storm Surge Watch", "Storm Surge Watch", ("#db7ff7", 1.5, "solid"), 4.2),
     ("TRA", "Tropical Storm Watch", "Tropical Storm Watch", ("#f08080", 1.5, "solid"), 4.1),
     ("BZW", "Blizzard Warning", "Blizzard Warning", ("#ff4500", 2.0, "solid"), 3.9),
     ("ISW", "Ice Storm Warning", "Ice Storm Warning", ("#8b008b", 2.0, "solid"), 3.8),
     ("WSW", "Winter Storm Warning", "Winter Storm Warning", ("#ff69b4", 1.8, "solid"), 3.7),
     ("LEW", "Lake Effect Snow Warning", "Lake Effect Snow Warning", ("#008b8b", 1.8, "solid"), 3.6),
+    ("AVW", "Avalanche Warning", "Avalanche Warning", ("#1e90ff", 1.8, "solid"), 3.5),
     ("ECW", "Extreme Cold Warning", "Extreme Cold Warning", ("#0000ff", 1.5, "solid"), 3.4),
+    ("UPW", "Heavy Freezing Spray Warning", "Heavy Freezing Spray Warning", ("#00bfff", 1.5, "solid"), 3.35),
     ("WSA", "Winter Storm Watch", "Winter Storm Watch", ("#4682b4", 1.5, "solid"), 3.3),
+    ("AVA", "Avalanche Watch", "Avalanche Watch", ("#f4a460", 1.5, "solid"), 3.25),
     ("ZRY", "Freezing Rain Advisory", "Freezing Rain Advisory", ("#da70d6", 1.5, "solid"), 3.2),
     ("WWY", "Winter Weather Advisory", "Winter Weather Advisory", ("#7b68ee", 1.5, "solid"), 3.1),
+    ("AVY", "Avalanche Advisory", "Avalanche Advisory", ("#cd853f", 1.2, "solid"), 3.0),
     ("ECA", "Extreme Cold Watch", "Extreme Cold Watch", ("#5f9ea0", 1.2, "solid"), 2.9),
     ("CWY", "Cold Weather Advisory", "Cold Weather Advisory", ("#afeeee", 1.2, "solid"), 2.8),
     ("FZW", "Freeze Warning", "Freeze Warning", ("#483d8b", 1.2, "solid"), 2.7),
+    ("FZA", "Freeze Watch", "Freeze Watch", ("#00ffff", 1.2, "solid"), 2.65),
     ("FRY", "Frost Advisory", "Frost Advisory", ("#6495ed", 1.2, "solid"), 2.6),
+    ("UPY", "Freezing Spray Advisory", "Freezing Spray Advisory", ("#00bfff", 1.2, "solid"), 2.55),
+    ("ZFY", "Freezing Fog Advisory", "Freezing Fog Advisory", ("#008080", 1.2, "solid"), 2.5),
 ]
 VARIANT = {v[0]: v for v in VARIANTS}
 LINE_KINDS = ("solid", "center", "double")
@@ -87,13 +105,15 @@ BASE_CODE = {"Tornado Warning": "TOR", "Tornado Emergency": "TORE", "Severe Thun
              "Extreme Wind Warning": "EWW", "Snow Squall Warning": "SQW", "Dust Storm Warning": "DSW",
              "Special Weather Statement": "SPS", "Tornado Watch": "TOA", "Severe Thunderstorm Watch": "SVA"}
 BASE_CODE.update({v[1]: v[0] for v in VARIANTS if v[0] in (
-    "HUW", "SSW", "TRW", "HUA", "SSA", "TRA", "BZW", "ISW", "WSW", "LEW", "ECW", "WSA", "ZRY", "WWY", "ECA", "CWY",
-    "FZW", "FRY")})
+    "HUW", "SSW", "TRW", "HUA", "SSA", "TRA", "TYW", "TYA", "BZW", "ISW", "WSW", "LEW", "ECW", "WSA", "ZRY", "WWY",
+    "ECA", "CWY", "FZW", "FRY", "FZA", "ZFY", "UPY", "UPW", "AVW", "AVA", "AVY")})
 WINTER_EVENTS = ("Blizzard Warning", "Ice Storm Warning", "Winter Storm Warning", "Lake Effect Snow Warning",
-                 "Winter Storm Watch", "Freezing Rain Advisory", "Winter Weather Advisory", "Extreme Cold Warning",
-                 "Extreme Cold Watch", "Cold Weather Advisory", "Freeze Warning", "Frost Advisory")
-TROPICAL_EVENTS = ("Hurricane Warning", "Storm Surge Warning", "Tropical Storm Warning", "Hurricane Watch",
-                   "Storm Surge Watch", "Tropical Storm Watch")
+                 "Avalanche Warning", "Heavy Freezing Spray Warning", "Winter Storm Watch", "Avalanche Watch",
+                 "Freezing Rain Advisory", "Winter Weather Advisory", "Avalanche Advisory", "Extreme Cold Warning",
+                 "Extreme Cold Watch", "Cold Weather Advisory", "Freeze Warning", "Freeze Watch", "Frost Advisory",
+                 "Freezing Spray Advisory", "Freezing Fog Advisory")
+TROPICAL_EVENTS = ("Hurricane Warning", "Typhoon Warning", "Storm Surge Warning", "Tropical Storm Warning",
+                   "Hurricane Watch", "Typhoon Watch", "Storm Surge Watch", "Tropical Storm Watch")
 AREA_EVENTS = set(WINTER_EVENTS) | set(TROPICAL_EVENTS)
 STORM_WATCHES = ("Tornado Watch", "Severe Thunderstorm Watch")
 

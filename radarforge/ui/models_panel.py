@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QPushButton, Q
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..features import models
+from ..features.feeds import fmt_time
 
 
 def _chip(text, tip=""):
@@ -152,7 +153,8 @@ class ModelsPanel(QWidget):
         else:
             newest = ml.run_list()[0][0] == r if ml.run_list() else True
             self.run_lbl.setText(f"Run {r:%HZ %a %d %b}{' (newest)' if newest else ''} · {len(hrs)} hours out so far, "
-                                 f"to F{max(hrs):02d} ({(r + timedelta(hours=max(hrs))).astimezone():%a %-I %p})")
+                                 f"to F{max(hrs):02d} "
+                                 f"({fmt_time((r + timedelta(hours=max(hrs))).astimezone(), '%a %-I %p')})")
         n = len(self.main.view.panels)
         active = min(self.main.view.active_panel, n - 1)
         for i, b in enumerate(self._pbtn):

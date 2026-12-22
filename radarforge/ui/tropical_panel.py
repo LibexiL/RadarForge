@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxL
                                QListWidgetItem, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 
 from ..features import tropical as tr
+from ..features.feeds import fmt_time
 
 
 def _caption(text):
@@ -193,9 +194,10 @@ class TropicalPanel(QWidget):
         self.list.blockSignals(True)
         self.list.clear()
         for st in self.ov.storms:
-            mv = f", moving {tr.compass(st.move_dir)} {st.move_kt:.0f} kt" if st.move_dir is not None and st.move_kt else ""
-            it = QListWidgetItem(f"● {st.title} – {st.wind:.0f} kt" + (f", {st.pressure:.0f} mb" if st.pressure else "")
-                                 + mv)
+            mv = f", moving {tr.compass(st.move_dir)} {st.move_mph:.0f} mph" if st.move_dir is not None and \
+                st.move_mph else ""
+            it = QListWidgetItem(f"● {st.title} – {tr.mph(st.wind)} mph" +
+                                 (f", {st.pressure:.0f} mb" if st.pressure else "") + mv)
             from PySide6.QtGui import QColor
             it.setForeground(QColor(*tr.cat_color(st.wind)))
             it.setData(Qt.UserRole, st.id)
@@ -224,26 +226,30 @@ class TropicalPanel(QWidget):
         if st is None:
             self.detail.setText("")
             return
-        lines = [f"<b>{st.title}</b> · {tr.cat_label(st.wind)}",
-                 f"{st.wind:.0f} kt ({st.wind * 1.15078:.0f} mph)" + (f", {st.pressure:.0f} mb" if st.pressure else "")
-                 + (f" · moving {tr.compass(st.move_dir)} at {st.move_kt:.0f} kt" if st.move_dir is not None and
-                    st.move_kt else ""),
+        when = fmt_time(st.updated.astimezone(), "%a %-I:%M %p") if st.updated else ""
+        cat = f" · Category {tr.category(st.wind)}" if st.classification.upper() in ("HU", "MH", "TY") and \
+            tr.category(st.wind) not in ("TD", "TS") else ""
+        lines = [f"<b>{st.title}</b>{cat}",
+                 f"{tr.mph(st.wind)} mph ({st.wind:.0f} kt)" + (f", {st.pressure:.0f} mb" if st.pressure else "")
+                 + (f" · moving {tr.compass(st.move_dir)} at {st.move_mph:.0f} mph" if st.move_dir is not None and
+                    st.move_mph else ""),
                  f"{abs(st.lat):.1f}°{'N' if st.lat >= 0 else 'S'} {abs(st.lon):.1f}°{'W' if st.lon < 0 else 'E'}"
-                 + (f" · advisory {st.advisory}, {st.updated.astimezone():%a %-I:%M %p}" if st.updated else "")]
+                 + (f" · advisory {st.advisory}, {when}" if st.updated else "")]
         loc = self.main.my_location.latlon() if hasattr(self.main, "my_location") else None
         if loc is not None and st.forecast:
             a = tr.arrival(st, loc[0], loc[1])
             if a is not None:
                 mi = a["closest_km"] / 1.609344
-                lines.append(f"<br><b>For your location</b>: closest about {a['closest_time'].astimezone():%a %-I %p}, "
+                closest = fmt_time(a["closest_time"].astimezone(), "%a %-I %p")
+                lines.append(f"<br><b>For your location</b>: closest about {closest}, "
                              f"{mi:.0f} mi {tr.compass(a['closest_dir'])} of you"
                              + (f" ({tr.cat_label(a['closest_wind']).lower()})" if a['closest_wind'] else ""))
                 if a["ts_arrive"] is not None:
-                    lines.append(f"Tropical-storm-force winds about {a['ts_arrive'].astimezone():%a %-I %p} to "
-                                 f"{a['ts_leave'].astimezone():%a %-I %p}")
+                    lines.append(f"Tropical-storm-force winds about {fmt_time(a['ts_arrive'].astimezone(), '%a %-I %p')}"
+                                 f" to {fmt_time(a['ts_leave'].astimezone(), '%a %-I %p')}")
                 if a["hu_arrive"] is not None:
                     lines.append(f"<span style='color:#ff6060'><b>Hurricane-force winds possible from "
-                                 f"{a['hu_arrive'].astimezone():%a %-I %p}</b></span>")
+                                 f"{fmt_time(a['hu_arrive'].astimezone(), '%a %-I %p')}</b></span>")
                 lines.append("<i>From the official forecast track and wind radii; follow NHC and local officials.</i>")
         elif loc is None:
             lines.append("<br><i>Set your location (Location menu) to see when it gets closest to you.</i>")

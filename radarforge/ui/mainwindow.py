@@ -170,7 +170,8 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
         self._notified = dict(settings["notified_warnings"] or {})
         self._init_data_layers()
         self._init_models()
-        for sig in (self.warnings.changed, self.placefiles.changed, self.chasers.changed, self.spc.changed):
+        for sig in (self.warnings.changed, self.warnings.redraw, self.placefiles.changed, self.chasers.changed,
+                    self.spc.changed):
             sig.connect(self.view.update)
         for ov in (self.warnings, self.placefiles, self.chasers, self.spc):
             ov.status.connect(self._status_msg)
@@ -1365,7 +1366,8 @@ class MainWindow(MenusMixin, ModelsMixin, WinterTropicalMixin, PresetsMixin, Lay
                 disp = v * p.palette.data_scale(pd.units) + p.palette.offset
                 if p.product == "PTYPE":
                     from ..features.winter import TYPE_NAMES
-                    txt = f"{disp % 100:.0f} dBZ {TYPE_NAMES[int(disp // 100) % 4]}"
+                    known = img.extra.get("ptype") not in (None, "unavailable", "not available here")
+                    txt = f"{disp % 100:.0f} dBZ" + (f" {TYPE_NAMES[int(disp // 100) % 4]}" if known else "")
                 elif pd.categorical and p.palette.labels:
                     txt = p.palette.labels.get(float(round(disp)), f"{disp:.0f}")
                 else:

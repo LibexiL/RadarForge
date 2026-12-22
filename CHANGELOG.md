@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.33.5 – 2026-12-21
+
+**Winter**
+
+- Precipitation type works in Alaska. It came only from the HRRR model for the lower 48, so on Alaska radars every
+  echo showed as rain while the panel still said "HRRR". Alaska radars now use NOAA's HRRR Alaska. Hawaii, Puerto Rico
+  and Guam, which no HRRR covers, say it isn't available instead of showing rain. The freezing line uses it too.
+- HRRR Alaska is on the Models page as well, with an Alaska region.
+- Winter alerts are drawn on the NWS forecast zones they're issued for, not on whole counties, which in Alaska and the
+  West can be far bigger. Each zone's outline is fetched once and kept; counties are shown until it arrives.
+- More alerts, in the NWS colours: Freeze Watch, Freezing Fog Advisory, Freezing Spray Advisory, Heavy Freezing Spray
+  Warning, and avalanche warnings, watches and advisories. They weren't shown before.
+- The freezing line no longer draws a false 32 °F line along the edge of the model's data on cold days.
+- The snowfall layer updates every hour while live (it loaded once), and says when the radar is outside NOHRSC's
+  analysis, which covers the lower 48.
+- The readout no longer says "rain" where there's no precipitation-type data.
+- The freezing-rain map's description is clearer: it shows the rain as liquid, and the ice that builds up is usually
+  less.
+
+**Tropical**
+
+- Storm motion is in mph, as NHC gives it. It was labelled as knots.
+- Wind speeds in mph match NHC's advisories (to the nearest 5), with knots alongside.
+- Potential tropical cyclones and post-tropical lows are no longer called "tropical storm" just because of their winds.
+- Typhoon warnings and watches (Guam) are shown, in the NWS colours.
+- The approximate cones in storm replays use NHC's 2026 cone sizes; Central Pacific storms use the Pacific ones.
+- Fixed on Windows: storm details, arrival times and forecast-point labels, and the run times on the Models page, use a
+  time format that only Linux understands, and failed there.
+
+**Lots of warnings at once**
+
+- Much less lag. New alerts pulse from a picture drawn once (a frame with 60 flashing winter alerts went from about
+  340 ms to 5 ms). Outlines are cut to what's on screen (redrawing after a pan, zoomed in, from about 770 ms to 85 ms).
+  Moving the mouse over the map is 4 times quicker. Tornado and severe thunderstorm watches are drawn with the other
+  area alerts, once, instead of every frame.
+- The Alerts panel only rebuilds when the alerts change, and the full list of alerts isn't read again when it's the
+  same as a minute ago.
+- Watches are drawn as one outline, not as every county inside them.
+
+**Other**
+
+- What RadarForge prints now reaches its log file on Windows too.
+
 ## 1.33.4 – 2026-12-20
 
 **No more leftover RadarForge processes, and updates install again.**

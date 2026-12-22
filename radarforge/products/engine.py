@@ -544,7 +544,8 @@ class ProductEngine:
                     print("precipitation type:", exc)
             out = winter.ptype_values(ref, az, m.first_gate, m.gate_spacing, float(sw.elevation), grid)
             return self._make(key, pid, sw, out, m.first_gate, m.gate_spacing, label,
-                              ptype=grid.source if grid is not None else "unavailable")
+                              ptype=grid.source if grid is not None else
+                              (winter.unavailable_note(*where) if where is not None else "unavailable"))
         if pid == "KDP":
             sw = tilt.sweep("PHI")
             if sw is None:

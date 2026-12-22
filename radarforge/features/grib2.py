@@ -484,6 +484,22 @@ def _grid(sec):
         p.update(x1=float(x1), y1=float(y1), dx=dx, dy=dy, uv_grid=bool(sec[46] & 0x08))
         wrap = lambda v: (v + 540.0) % 360.0 - 180.0           # noqa: E731
         return dict(ni=ni, nj=nj, la1=la1, lo1=wrap(lo1), scan=scan, lcc=p)
+    if tmpl == 20:                              # polar stereographic: a Lambert cone with n = 1
+        R = _earth_radius(sec, 14)
+        ni, nj = _u(sec, 30, 4), _u(sec, 34, 4)
+        if ni * nj != npts:
+            raise GribError("grid size mismatch")
+        la1, lo1 = _s(sec, 38, 4) * 1e-6, _u(sec, 42, 4) * 1e-6
+        lad, lov = _s(sec, 47, 4) * 1e-6, _u(sec, 51, 4) * 1e-6
+        dx, dy = _u(sec, 55, 4) * 1e-3, _u(sec, 59, 4) * 1e-3
+        scan = sec[64]
+        if sec[63] & 0x80:
+            raise GribError("south-pole stereographic grids are not supported")
+        p = dict(n=1.0, F=1.0 + math.sin(math.radians(lad)), lov=(lov + 540.0) % 360.0 - 180.0, R=R)
+        x1, y1 = lcc_forward(p, la1, lo1)
+        p.update(x1=float(x1), y1=float(y1), dx=dx, dy=dy, uv_grid=bool(sec[46] & 0x08))
+        wrap = lambda v: (v + 540.0) % 360.0 - 180.0           # noqa: E731
+        return dict(ni=ni, nj=nj, la1=la1, lo1=wrap(lo1), scan=scan, lcc=p)
     raise GribError(f"grid template 3.{tmpl} is not supported")
 
 

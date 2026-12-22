@@ -27,7 +27,7 @@ VTEC_EVENT = {("TO", "W"): "Tornado Warning", ("SV", "W"): "Severe Thunderstorm 
 
 class Alert:
     __slots__ = ("event", "rings", "hover", "issued", "expires", "style", "xy", "_proj", "office", "area",
-                 "tags", "uid", "variant", "key", "action", "info", "valid", "_path")
+                 "tags", "uid", "variant", "key", "action", "info", "valid", "_path", "_hit")
 
     def __init__(self, event, rings, hover, issued, expires, office="", area="", tags=(), uid="", variant=None,
                  key="", action="", info=None):
@@ -50,6 +50,7 @@ class Alert:
         self.info = info or {}
         self.valid = (issued, expires)
         self._path = None
+        self._hit = None
 
     @property
     def is_area(self):
@@ -102,7 +103,12 @@ class FilterRejected(Exception):
     pass
 
 
-def fetch_live_alerts(county_polys: dict, events=None, session=None) -> list:
+_LAST_RAW: dict = {}
+
+
+def fetch_live_json(events=None, session=None) -> dict:
+    """The active alerts. The same JSON object comes back when nothing changed, so callers can skip parsing."""
+    import hashlib
     params = {"status": "actual"}
     if events:
         params["event"] = ",".join(events)
@@ -110,7 +116,21 @@ def fetch_live_alerts(county_polys: dict, events=None, session=None) -> list:
     if events and r.status_code == 400:
         raise FilterRejected(r.text[:200])
     r.raise_for_status()
-    return parse_live_alerts(r.json(), county_polys)
+    raw = getattr(r, "content", None)
+    key = tuple(events or ())
+    if isinstance(raw, (bytes, bytearray)):
+        digest = hashlib.blake2b(raw, digest_size=16).digest()
+        last = _LAST_RAW.get(key)
+        if last is not None and last[0] == digest:
+            return last[1]
+        js = r.json()
+        _LAST_RAW[key] = (digest, js)
+        return js
+    return r.json()
+
+
+def fetch_live_alerts(county_polys: dict, events=None, session=None, zone_rings=None) -> list:
+    return parse_live_alerts(fetch_live_json(events, session), county_polys, zone_rings)
 
 
 def fetch_iem_active(session=None, now=None) -> list:
@@ -164,7 +184,7 @@ def merge_alerts(full, fast, iem, fast_newer=True) -> list:
     return out
 
 
-def parse_live_alerts(js: dict, county_polys: dict) -> list:
+def parse_live_alerts(js: dict, county_polys: dict, zone_rings=None) -> list:
     out = []
     for f in (js.get("features") or []) if isinstance(js, dict) else []:
         if not isinstance(f, dict):
@@ -183,6 +203,9 @@ def parse_live_alerts(js: dict, county_polys: dict) -> list:
             ev = "Flash Flood Emergency"
         variant = variant_of(ev, params)
         rings = _rings(f.get("geometry"))
+        zones = p.get("affectedZones") or []
+        if not rings and zone_rings is not None and ev in AREA_EVENTS:
+            rings = [np.asarray(r, float) for r in zone_rings(zones) or ()]     # the NWS zones themselves
         if not rings and (ev.endswith("Watch") or ev in AREA_EVENTS):
             for same in (p.get("geocode") or {}).get("SAME", []):
                 try:

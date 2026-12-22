@@ -16,6 +16,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPen, QPolygonF
 from ..data.aws import friendly_error
 from ..products.geometry import aeqd_forward
 from .bglayer import UA, BackgroundLayer
+from .feeds import fmt_time
 
 CURRENT_URL = "https://www.nhc.noaa.gov/CurrentStorms.json"
 MAPSERVER = "https://mapservices.weather.noaa.gov/tropical/rest/services/tropical/NHC_tropical_weather/MapServer"
@@ -50,13 +51,24 @@ def category(kt) -> str:
     return "5"
 
 
-def cat_label(kt) -> str:
+TROPICAL_CLASSES = ("HU", "MH", "TY", "TS", "TD")
+
+
+def cat_label(kt, cls=None) -> str:
+    """'Category 3 hurricane', 'Tropical storm'; for systems that aren't tropical cyclones, just the winds."""
     c = category(kt)
+    if cls is not None and str(cls).upper() not in TROPICAL_CLASSES:
+        return {"TD": "Winds", "TS": "Tropical-storm-force winds"}.get(c, "Hurricane-force winds")
     return {"TD": "Tropical depression", "TS": "Tropical storm"}.get(c, f"Category {c} hurricane")
 
 
 def cat_color(kt) -> tuple:
     return CAT_COLORS[category(kt)]
+
+
+def mph(kt) -> int:
+    """Knots to mph the way NHC's advisories give it: to the nearest 5."""
+    return int(5 * round(float(kt) * 1.15078 / 5))
 
 
 def _get(url, timeout=30, **kw):
@@ -120,7 +132,7 @@ class Storm:
     lat: float
     lon: float
     move_dir: float | None
-    move_kt: float | None
+    move_mph: float | None             # NHC gives the motion in mph
     updated: datetime | None
     advisory: str = ""
     links: dict = field(default_factory=dict)
@@ -178,7 +190,7 @@ def parse_current(js) -> list:
         out.append(Storm(id=str(s["id"]).lower(), bin=str(s.get("binNumber") or ""), name=str(s.get("name") or "?"),
                          classification=str(s.get("classification") or "TS"), wind=num("intensity") or 0.0,
                          pressure=num("pressure"), lat=lat, lon=lon, move_dir=num("movementDir"),
-                         move_kt=num("movementSpeed"), updated=_t(s.get("lastUpdate")), advisory=str(adv),
+                         move_mph=num("movementSpeed"), updated=_t(s.get("lastUpdate")), advisory=str(adv),
                          links=links))
     return out
 
@@ -457,7 +469,7 @@ class PastStorm:
     @property
     def title(self):
         nm = self.name.title() if self.name and self.name.upper() != "UNNAMED" else f"Storm {self.id[2:4]}"
-        return f"{nm} ({self.year}) – {cat_label(self.peak).lower()}, {self.peak:.0f} kt"
+        return f"{nm} ({self.year}) – {cat_label(self.peak).lower()}, {mph(self.peak)} mph"
 
 
 def parse_hurdat2(text: str) -> list:
@@ -573,8 +585,10 @@ def tracks_near(storms, lat, lon, km=150.0, min_year=1950) -> list:
     return out
 
 
-CONE_NM = {"AL": {0: 0, 12: 26, 24: 39, 36: 53, 48: 67, 60: 81, 72: 99, 96: 145, 120: 205},
-           "EP": {0: 0, 12: 23, 24: 34, 36: 45, 48: 56, 60: 66, 72: 77, 96: 101, 120: 128}}
+# NHC's cone circles for the 2026 season (nautical miles); the replay draws its approximate cones with them
+CONE_NM = {"AL": {0: 0, 12: 25, 24: 39, 36: 49, 48: 62, 60: 77, 72: 95, 96: 134, 120: 200},
+           "EP": {0: 0, 12: 25, 24: 37, 36: 48, 48: 56, 60: 66, 72: 78, 96: 106, 120: 138}}
+CONE_NM["CP"] = CONE_NM["EP"]
 
 
 def cone_polygon(points: list, basin="AL", steps=24):
@@ -896,7 +910,8 @@ class TropicalOverlay(BackgroundLayer):
                     letter = "M"
                 self._dot(painter, sx, sy, cat_color(p.wind), letter, 7.5)
                 if vt.km_across < 2500 and p.time is not None:
-                    view._halo_text(painter, sx + 10, sy + 4, f"{p.time.astimezone():%a %-I %p}", QColor(240, 240, 240),
+                    view._halo_text(painter, sx + 10, sy + 4, fmt_time(p.time.astimezone(), "%a %-I %p"),
+                                    QColor(240, 240, 240),
                                     font)
         if self.ov("tropical_spaghetti") and s.id in self.aids:
             self._paint_aids(painter, vt, view, s.id, self.aids[s.id], font)
@@ -1103,9 +1118,9 @@ class TropicalOverlay(BackgroundLayer):
     def hover(self, x, y, tol):
         s = self.storm_at(x, y, tol)
         if s is not None:
-            mv = (f"\nMoving {compass(s.move_dir)} at {s.move_kt:.0f} kt" if s.move_dir is not None and s.move_kt
+            mv = (f"\nMoving {compass(s.move_dir)} at {s.move_mph:.0f} mph" if s.move_dir is not None and s.move_mph
                   else "")
-            return (f"{s.title}\n{cat_label(s.wind)}: {s.wind:.0f} kt ({s.wind * 1.15078:.0f} mph)"
+            return (f"{s.title}\n{cat_label(s.wind, s.classification)}: {mph(s.wind)} mph ({s.wind:.0f} kt)"
                     + (f", {s.pressure:.0f} mb" if s.pressure else "") + mv +
                     (f"\nAdvisory {s.advisory}, {s.updated:%H:%MZ %d %b}" if s.updated else "") +
                     "\nClick for details, arrival times and links")
@@ -1114,8 +1129,10 @@ class TropicalOverlay(BackgroundLayer):
                 for p in s.forecast[1:]:
                     px, py = self._pt(p.lat, p.lon, self.view)
                     if math.hypot(px - x, py - y) < tol * 1.5:
-                        return (f"{s.name}: forecast for {p.time.astimezone():%a %-I %p}" if p.time else s.name) + \
-                            f"\n{cat_label(p.wind)}, {p.wind or 0:.0f} kt" + (f" (+{p.tau} h)" if p.tau else "")
+                        when = f"{s.name}: forecast for {fmt_time(p.time.astimezone(), '%a %-I %p')}" if p.time \
+                            else s.name
+                        speed = f", {mph(p.wind)} mph ({p.wind:.0f} kt)" if p.wind else ""
+                        return when + f"\n{cat_label(p.wind)}{speed}" + (f" (+{p.tau} h)" if p.tau else "")
         if self.ov("buoys"):
             best, bd = None, tol * 1.6
             for b in self.buoys:

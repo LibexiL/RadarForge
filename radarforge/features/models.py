@@ -26,13 +26,15 @@ class ModelDef:
     bucket: str
     cycle_every: int            # hours between runs
     res_km: float
-    region: str                 # "CONUS" or "Global"
+    region: str                 # "CONUS", "Alaska" or "Global"
     delay_h: float
 
     def key(self, run: datetime, fh: int) -> str:
         d, h = run.strftime("%Y%m%d"), run.strftime("%H")
         if self.id == "hrrr":
             return f"hrrr.{d}/conus/hrrr.t{h}z.wrfsfcf{fh:02d}.grib2"
+        if self.id == "hrrrak":
+            return f"hrrr.{d}/alaska/hrrr.t{h}z.wrfsfcf{fh:02d}.ak.grib2"
         if self.id == "nam":
             return f"nam.{d}/nam.t{h}z.conusnest.hiresf{fh:02d}.tm00.grib2"
         if self.id == "rap":
@@ -45,12 +47,12 @@ class ModelDef:
         return k[:k.rindex("f")]
 
     def fh_of(self, key: str):
-        m = re.search(r"f(\d{2,3})(?:\.tm00)?(?:\.grib2)?\.idx$", key)
+        m = re.search(r"f(\d{2,3})(?:\.tm00)?(?:\.ak)?(?:\.grib2)?\.idx$", key)
         return int(m.group(1)) if m else None
 
     def max_fh(self, run: datetime) -> int:
         h = run.hour
-        if self.id == "hrrr":
+        if self.id in ("hrrr", "hrrrak"):
             return 48 if h % 6 == 0 else 18
         if self.id == "rap":
             return 51 if h % 6 == 3 else 21
@@ -65,8 +67,13 @@ class ModelDef:
         return list(range(0, self.max_fh(run) + 1))
 
 
+# Alaska's own HRRR: the model maps there, and winter precipitation type on Alaska radars
+HRRR_ALASKA = ModelDef("hrrrak", "HRRR Alaska", "High-Resolution Rapid Refresh, Alaska · 3 km · every 3 h",
+                       "noaa-hrrr-bdp-pds", 3, 3, "Alaska", 1.5)
+
 MODELS = OrderedDict((m.id, m) for m in [
     ModelDef("hrrr", "HRRR", "High-Resolution Rapid Refresh · 3 km · hourly", "noaa-hrrr-bdp-pds", 1, 3, "CONUS", 0.8),
+    HRRR_ALASKA,
     ModelDef("nam", "NAM 3 km", "North American Mesoscale nest · 3 km · every 6 h", "noaa-nam-pds", 6, 3, "CONUS", 1.5),
     ModelDef("rap", "RAP", "Rapid Refresh · 13 km · hourly", "noaa-rap-pds", 1, 13, "CONUS", 0.8),
     ModelDef("gfs", "GFS", "Global Forecast System · 0.25° · every 6 h", "noaa-gfs-bdp-pds", 6, 25, "Global", 3.5),
@@ -747,7 +754,8 @@ _f("asnow", "Total snowfall (model)", "Precip & winter", "in", SNOW_STOPS,
    "The model's own snowfall, with its own snow-to-liquid ratio.", decimals=1)
 _f("frzr", "Freezing rain (ice)", "Precip & winter", "in", ICE_STOPS,
    [R({"f": [S("FRZR", "surface", "acc0")]}, lambda d, g: d["f"] / 25.4)],
-   "Liquid-equivalent freezing rain from the start of the run. A quarter inch of ice brings down trees and power lines.",
+   "Freezing rain from the start of the run, as liquid. The ice that builds up on trees and wires is usually less; "
+   "a quarter to half an inch of ice brings down branches and power lines.",
    decimals=2, accum="CFRZR")
 _f("snod", "Snow depth", "Precip & winter", "in", SNOW_STOPS,
    [R({"s": [S("SNOD", "surface")]}, lambda d, g: d["s"] * 39.3701)], "Snow on the ground.", decimals=1)
@@ -1176,5 +1184,6 @@ REGIONS = OrderedDict([
     ("Southwest", (34.5, -111.5, 1500)),
     ("Northwest", (45.0, -119.5, 1500)),
     ("California", (37.0, -120.0, 1300)),
+    ("Alaska", (61.5, -152.0, 2800)),
     ("Atlantic tropics", (24.0, -70.0, 5500)),
 ])

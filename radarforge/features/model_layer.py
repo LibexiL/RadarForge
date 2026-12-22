@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 
 from . import models
 from ..products.geometry import aeqd_forward, aeqd_inverse
+from .feeds import fmt_time
 
 DEFAULT_FIELDS = ["refc", "cape_sb", "srh01", "stp", "shear06", "td2m"]
 
@@ -638,7 +639,7 @@ class ModelLayer(QObject):
             return f"{self.model.name}  {fd.name}"
         v = r + timedelta(hours=self.fh())
         local = v.astimezone()
-        return (f"{self.model.name}  {fd.name}  F{self.fh():02d}  ·  {v:%a %HZ} ({local:%-I %p} local)  ·  "
+        return (f"{self.model.name}  {fd.name}  F{self.fh():02d}  ·  {v:%a %HZ} ({fmt_time(local, '%-I %p')} local)  ·  "
                 f"run {r:%HZ %d %b}")
 
     def message(self, panel_index):

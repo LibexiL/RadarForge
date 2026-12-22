@@ -376,7 +376,11 @@ class WarningsPanel(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.tabs)
         self._items = {}
-        main.warnings.changed.connect(self.refresh)
+        self._data_timer = QTimer(self)          # a burst of updates (full, fast and Iowa State feeds) rebuilds once
+        self._data_timer.setSingleShot(True)
+        self._data_timer.setInterval(150)
+        self._data_timer.timeout.connect(self.refresh)
+        main.warnings.changed.connect(self._data_timer.start)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
         self._timer.start(30_000)

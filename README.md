@@ -46,14 +46,15 @@ keep the extracted files together – everything else is the program itself, sha
   tilt by tilt while the radar is still scanning; late or missing chunks are skipped and repaired from
   the archive automatically – plus Level III products.
 * **Archive data** for any date back to 1991, or open files from your computer (drag & drop works).
-* **Models view** (**F6**): Pivotal-Weather-style forecast maps from the **HRRR, NAM 3 km, RAP and GFS** –
+* **Models view** (**F6**): Pivotal-Weather-style forecast maps from the **HRRR, HRRR Alaska, NAM 3 km, RAP and GFS** –
   CAPE, CIN, helicity, shear, STP, supercell composite, updraft-helicity tracks, simulated radar, temperature,
   dewpoint, wind barbs, isobars, 500 / 850 / 250 mb charts, precipitation, precipitation type, snowfall and
   freezing rain – one field per panel, stepping or playing through the forecast hours, with model soundings
   a right-click away. Only the fields on screen are downloaded.
 * **Winter weather**: precipitation type on the radar (rain / snow / sleet / freezing rain, from the HRRR for
-  each scan's hour), the freezing line, NOAA's 24–72 hour snowfall analysis, winter storm warnings and
-  advisories shaded by county, and snow / ice reports with snow totals.
+  each scan's hour, and HRRR Alaska on Alaska's radars), the freezing line, NOAA's 24–72 hour snowfall analysis,
+  winter storm warnings and advisories shaded on the NWS forecast zones they're issued for, and snow / ice reports
+  with snow totals.
 * **Hurricanes**: National Hurricane Center storms with forecast cone, track, wind field and coastal warnings;
   hurricane and storm surge warnings; when tropical-storm winds reach you; model "spaghetti" tracks; the
   tropical outlook; buoys; satellite following the storm; replays of any past landfall since 1950 and the
