@@ -15,8 +15,8 @@ EXT = ".rftheme"
 UI_ROLES = [
     ("window", "Window background"), ("panel", "Lists, fields and panels"), ("alt", "Alternate list rows"),
     ("header", "Toolbar, tab bars and status bar"), ("button", "Buttons"), ("border", "Borders and dividers"),
-    ("text", "Text"), ("dim", "Secondary text"), ("accent", "Accent (selection, active items)"),
-    ("accent_text", "Text on accent"),
+    ("text", "Text"), ("dim", "Secondary text"), ("accent", "Accent (main buttons, sliders)"),
+    ("on", "Selected and switched-on items"), ("accent_text", "Text on accent"),
 ]
 MAP_ROLES = [
     ("map_bg", "Map background"), ("map_gap", "Gap between panels"), ("states", "State / province lines"),
@@ -33,13 +33,14 @@ WIDTH_ROLES = [("states", "State lines"), ("countries", "Country lines"), ("coun
 
 DEFAULT = {
     "format": FORMAT, "version": 1, "name": "RadarForge Dark", "dark": True,
-    "ui": {"window": "#16191e", "panel": "#1b1f25", "alt": "#1f242b", "header": "#121418", "button": "#22272e",
-           "border": "#2a3038", "text": "#e3e7ed", "dim": "#8a94a3", "accent": "#5b9cff", "accent_text": "#0b1220"},
-    "map": {"map_bg": "#08080c", "map_gap": "#121418", "states": "#e1e1e1", "countries": "#d7d7d7",
+    "ui": {"window": "#131314", "panel": "#19191b", "alt": "#1e1e20", "header": "#0e0e0f", "button": "#242427",
+           "border": "#2e2e31", "text": "#e8e6e1", "dim": "#a5a39e", "accent": "#2fd16b", "on": "#e8e6e1",
+           "accent_text": "#0b0b0c"},
+    "map": {"map_bg": "#08080c", "map_gap": "#0e0e0f", "states": "#e1e1e1", "countries": "#d7d7d7",
             "counties": "#696969e6", "roads": "#af4646eb", "roads2": "#78553cdc", "lakes": "#466eaac8",
             "city_text": "#e1e1e1", "city_dot": "#e6e6e6", "site_text": "#cde6d2", "site_88d": "#28965a",
             "site_tdwr": "#966ec8", "site_current": "#ffd700", "rings": "#c8c8d796", "label_bg": "#000000b9",
-            "label_text": "#f0f0f5", "halo": "#000000dc", "panel_border": "#2a3038", "active_border": "#5b9cff",
+            "label_text": "#f0f0f5", "halo": "#000000dc", "panel_border": "#2e2e31", "active_border": "#e8e6e1",
             "cursor": "#ffffffe6"},
     "widths": {"states": 1.8, "countries": 1.8, "counties": 1.0, "roads": 1.4, "roads2": 1.0, "lakes": 1.0},
     # family "" = the interface font
@@ -49,6 +50,10 @@ DEFAULT = {
 
 _BUILTIN = [
     DEFAULT,
+    {"name": "RadarForge Blue", "dark": True,          # the default up to 1.33
+     "ui": {"window": "#16191e", "panel": "#1b1f25", "alt": "#1f242b", "header": "#121418", "button": "#22272e",
+           "border": "#2a3038", "text": "#e3e7ed", "dim": "#8a94a3", "accent": "#5b9cff", "accent_text": "#0b1220"},
+     "map": {"map_gap": "#121418", "panel_border": "#2a3038", "active_border": "#5b9cff"}},
     {"name": "RadarForge Classic", "dark": True,
      "ui": {"window": "#26272d", "panel": "#1e1f24", "alt": "#2a2b31", "header": "#1f2025", "button": "#303138",
             "border": "#3a3c45", "text": "#e1e1e6", "dim": "#8d909b", "accent": "#3c6ec8", "accent_text": "#ffffff"},
@@ -143,6 +148,9 @@ def normalize(theme: dict) -> dict:
             if k in out[part]:
                 parse_color(v)
                 out[part][k] = to_hex(parse_color(v))
+    ui = theme.get("ui") or {}
+    if "accent" in ui and "on" not in ui:       # themes from before 1.34 use one colour for both
+        out["ui"]["on"] = out["ui"]["accent"]
     for k, v in (theme.get("widths") or {}).items():
         if k in out["widths"]:
             out["widths"][k] = max(0.3, min(6.0, float(v)))
@@ -325,7 +333,7 @@ def apply_ui(app, theme: dict):
         pal.setColor(group, QPalette.Button, q["button"])
         pal.setColor(group, QPalette.ButtonText, q["text"])
         pal.setColor(group, QPalette.BrightText, QColor(255, 80, 80))
-        pal.setColor(group, QPalette.Highlight, q["accent"])
+        pal.setColor(group, QPalette.Highlight, q["on"])
         pal.setColor(group, QPalette.HighlightedText, q["accent_text"])
         pal.setColor(group, QPalette.Link, q["accent"].lighter(130) if t["dark"] else q["accent"])
         pal.setColor(group, QPalette.Mid, q["border"])
@@ -422,12 +430,14 @@ def stylesheet(t: dict) -> str:
     dark = bool(t.get("dark", True))
     c = {k: css(v) for k, v in u.items()}
     acc = parse_color(u["accent"])
+    on = parse_color(u["on"])
+    lift = 40 if dark and max(on[:3]) - min(on[:3]) < 24 else 0    # a grey tint needs more to stand out
     tx = parse_color(u["text"])
     btn = parse_color(u["button"])
-    c["acc_soft"] = _rgba(acc, 44 if dark else 36)          # on chips, selections
-    c["acc_soft2"] = _rgba(acc, 64 if dark else 52)         # ... hovered
-    c["acc_line"] = _rgba(acc, 140)
-    c["acc_fg"] = "rgb(%d,%d,%d)" % (_mix(acc, tx, 0.38) if dark else _mix(acc, (0, 0, 0), 0.18))
+    c["acc_soft"] = _rgba(on, 44 + lift if dark else 36)          # on chips, selections
+    c["acc_soft2"] = _rgba(on, 64 + lift if dark else 52)         # ... hovered
+    c["acc_line"] = _rgba(on, 140)
+    c["acc_fg"] = "rgb(%d,%d,%d)" % (_mix(on, tx, 0.38) if dark else _mix(on, (0, 0, 0), 0.18))
     c["acc_hi"] = "rgb(%d,%d,%d)" % _mix(acc, (255, 255, 255), 0.18)
     c["hover"] = _rgba(tx, 14)
     c["hover2"] = _rgba(tx, 22)
@@ -529,7 +539,7 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateTimeEdit, QDateEdit, QTimeE
     selection-background-color: %(acc_soft2)s; selection-color: %(text)s; }
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QDateTimeEdit:hover { border-color: %(edge)s; }
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateTimeEdit:focus,
-QComboBox:on { border-color: %(accent)s; }
+QComboBox:on { border-color: %(on)s; }
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled { color: %(dim_soft)s; background: transparent; }
 QComboBox QAbstractItemView { background: %(panel)s; border: 1px solid %(border)s; border-radius: 6px; padding: 3px;
     selection-background-color: %(acc_soft)s; selection-color: %(text)s; outline: 0; }
@@ -537,14 +547,14 @@ QComboBox QAbstractItemView { background: %(panel)s; border: 1px solid %(border)
 QCheckBox, QRadioButton { spacing: 8px; padding: 2px 0; }
 QCheckBox::indicator, QGroupBox::indicator { width: 14px; height: 14px; border: 1px solid %(edge)s; border-radius: 4px;
     background: %(panel)s; }
-QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: %(accent)s; }
-QCheckBox::indicator:checked, QGroupBox::indicator:checked { background: %(accent)s; border-color: %(accent)s; %(tick)s }
-QCheckBox::indicator:indeterminate { background: %(accent)s; border-color: %(accent)s; %(dash)s }
+QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: %(on)s; }
+QCheckBox::indicator:checked, QGroupBox::indicator:checked { background: %(on)s; border-color: %(on)s; %(tick)s }
+QCheckBox::indicator:indeterminate { background: %(on)s; border-color: %(on)s; %(dash)s }
 QCheckBox::indicator:disabled { background: transparent; border-color: %(border)s; }
 QCheckBox::indicator:checked:disabled { background: %(border)s; }
 QRadioButton::indicator { width: 13px; height: 13px; border: 1px solid %(edge)s; border-radius: 8px;
     background: %(panel)s; }
-QRadioButton::indicator:checked { border: 4px solid %(accent)s; background: %(accent_text)s; width: 7px; height: 7px; }
+QRadioButton::indicator:checked { border: 4px solid %(on)s; background: %(accent_text)s; width: 7px; height: 7px; }
 
 /* ---- lists and tables */
 QTreeView, QTableView, QListView, QTextEdit, QPlainTextEdit, QTextBrowser {
@@ -564,7 +574,7 @@ QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; lef
 QTabWidget::pane { border: 1px solid %(border)s; border-radius: 8px; top: -1px; }
 QTabBar::tab { background: transparent; color: %(dim)s; padding: 7px 12px; border: none;
     border-bottom: 2px solid transparent; }
-QTabBar::tab:selected { color: %(text)s; border-bottom: 2px solid %(accent)s; }
+QTabBar::tab:selected { color: %(text)s; border-bottom: 2px solid %(on)s; }
 QTabBar::tab:hover:!selected { color: %(text)s; }
 
 /* ---- scroll bars, sliders, progress */

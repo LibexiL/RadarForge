@@ -1,4 +1,6 @@
-# RadarForge
+<p align="center"><img src="radarforge/assets/radarforge.png" width="96" alt="RadarForge icon"></p>
+<h1 align="center">RadarForge</h1>
+<p align="center">NEXRAD weather radar for Windows and Linux.</p>
 
 A fast, **NEXRAD weather radar viewer** for **Windows and Linux** – and on your phone with
 **[RadarForge for Android](https://github.com/LibexiL/RadarForge-Android)**.
@@ -7,7 +9,7 @@ placefiles and colour tables, cross sections, a 3-D storm view, warnings, and th
 
 **100% free and open source** (MIT licence). No account, no ads, no subscription.
 
-![RadarForge showing the 2013 Moore, OK tornado: reflectivity, storm-relative velocity, correlation coefficient and azimuthal shear with Level III storm tracks, forecast cones and the Storms table](docs/screenshot.png)
+![RadarForge showing the 2013 Moore, OK tornado in two linked panels, reflectivity and velocity, with the Radar page open on the right](docs/screenshot.png)
 
 ## Download
 
@@ -119,7 +121,7 @@ keep the extracted files together – everything else is the program itself, sha
   clouds and rain shafts lit by the sun where it really was at the scan time (or any time of day), over fields
   and section roads with the storm's shadow, haze and lightning, seen from the ground or from the air.
 * **Movable panels with drop zones**: drag any tool panel to a new spot, stack panels as tabs, or float them.
-* **Themes**: seven built-in themes (including a light one, Graphite and the original RadarForge Classic), theme files you can
+* **Themes**: eight built-in themes (including a light one, Graphite, the earlier RadarForge Blue and the original RadarForge Classic), theme files you can
   share, and an editor to make your own.
 * **Radar sites on the map**: click any radar to switch to it.
 
@@ -533,3 +535,12 @@ Radar site list derived from Supercell Wx. Details and licences: [THIRD_PARTY_NO
 
 RadarForge is released under the [MIT License](LICENSE). Data sources and bundled third-party data
 keep their own terms – see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## More apps
+- [BexHub](https://github.com/LibexiL/ForgeHub): install and update the Windows apps
+- [RadarForge for Android](https://github.com/LibexiL/RadarForge-Android): weather radar on your phone
+- [SPC Helper](https://github.com/LibexiL/SPCForge): storm outlooks and watches
+- [TremorTracker](https://github.com/LibexiL/QuakeForge): earthquake alerts
+- [StarGazer](https://github.com/LibexiL/StarForge): what's worth seeing in the sky
+- [WetPaint](https://github.com/LibexiL/ThemeForge): one palette for your desktop
+- [AndroHome](https://github.com/LibexiL/AndroForge): Android launcher

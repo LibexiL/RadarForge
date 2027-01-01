@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.34.0 – 2026-12-31
+
+- New look: the default theme is now black and bone with a radar-green accent, and RadarForge has a new icon to match. Radar colours, warning colours and map lines haven't changed.
+- The active panel has a light border instead of a blue one, so nothing around the map competes with the radar colours.
+- Prefer the old look? It's still there as **RadarForge Blue** (Settings → Themes). If you'd picked another theme,
+  nothing changes.
+- Themes can set the colour of selected and switched-on items separately from the accent (`"on"`). Theme files without
+  it look the same as before.
+
 ## 1.33.5 – 2026-12-21
 
 **Winter**

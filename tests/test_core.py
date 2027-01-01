@@ -177,6 +177,7 @@ def test_theme_files(tmp_path, monkeypatch):
     t = themes.normalize({"name": "Tiny", "ui": {"accent": "#ff0000"}, "map": {"states": "#00ff0080"}})
     assert t["ui"]["accent"] == "#ff0000" and t["map"]["states"] == "#00ff0080"
     assert t["ui"]["window"] == themes.DEFAULT["ui"]["window"]
+    assert t["ui"]["on"] == "#ff0000"              # a theme with only an accent keeps using it everywhere
     (tmp_path / "src").mkdir()
     src = tmp_path / "src" / "in.json"
     src.write_text('{"format": "radarforge-theme", "name": "Imported one", "dark": false, '
